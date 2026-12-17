@@ -1,0 +1,22 @@
+# Rust build output
+/target/
+
+# Local planning and product notes
+/note/
+
+# Local SQLite databases and journals
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Local environment and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+*.swp
+*.swo
