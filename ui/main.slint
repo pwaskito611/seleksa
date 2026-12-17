@@ -1,4 +1,4 @@
-import { Button, LineEdit, ScrollView, VerticalBox, HorizontalBox, ListView } from "std-widgets.slint";
+import { Button, LineEdit, ListView, ScrollView, TextEdit, VerticalBox, HorizontalBox } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "Seleksa - CPNS Tryout";
@@ -6,10 +6,13 @@ export component MainWindow inherits Window {
     preferred-height: 720px;
     min-width: 800px;
     min-height: 600px;
+    background: #f6f5f4;
 
     in-out property <string> page: "packages";
     in-out property <[string]> package-list;
     in-out property <[string]> navigator-list;
+    in-out property <[int]> navigator-status;
+    in-out property <[string]> navigator-rows;
     in-out property <[string]> option-list;
     in-out property <[string]> history-list;
     in-out property <string> status-text;
@@ -21,16 +24,22 @@ export component MainWindow inherits Window {
     in-out property <string> result-text;
     in-out property <string> review-text;
     in-out property <string> confirm-kind;
+    in-out property <string> prompt-category;
+    in-out property <string> prompt-text;
     in-out property <int> selected-package: -1;
     in-out property <int> selected-question: 0;
     in-out property <string> selected-package-name;
     in-out property <string> selected-package-description;
+    in-out property <int> twk-remaining: 0;
+    in-out property <int> tiu-remaining: 0;
+    in-out property <int> tkp-remaining: 0;
 
     callback refresh-packages();
     callback create-package(string, string);
     callback edit-package(string, string);
     callback delete-package();
-    callback import-json();
+    callback import-category(string);
+    callback show-category-prompt(string);
     callback select-package(int);
     callback open-detail();
     callback start-simulation();
@@ -43,27 +52,47 @@ export component MainWindow inherits Window {
     callback back();
 
     VerticalBox {
-        HorizontalBox {
-            height: 48px;
-            Text { text: "SELEKSA"; font-size: 22px; font-weight: 700; }
-            Rectangle { horizontal-stretch: 1; }
-            Button {
-                text: "Paket";
-                enabled: confirm-kind == "";
-                clicked => { page = "packages"; refresh-packages(); }
+        padding: 0px;
+        spacing: 0px;
+        Rectangle {
+            height: 56px;
+            background: #ffffff;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 8px;
+                Text { text: "Seleksa"; font-size: 16px; font-weight: 700; }
+                Rectangle { horizontal-stretch: 1; }
+                if page != "simulation": HorizontalBox {
+                    padding: 0px;
+                    spacing: 8px;
+                    Button {
+                        text: "Paket";
+                        enabled: confirm-kind == "";
+                        clicked => { page = "packages"; refresh-packages(); }
+                    }
+                    Button {
+                        text: "Riwayat";
+                        enabled: confirm-kind == "";
+                        clicked => { page = "history"; open-history(); }
+                    }
+                }
             }
-            Button {
-                text: "Riwayat";
-                enabled: confirm-kind == "";
-                clicked => { page = "history"; open-history(); }
+            Rectangle {
+                y: 55px;
+                height: 1px;
+                background: #deddda;
             }
         }
 
         if confirm-kind == "" && page == "packages": VerticalBox {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
             HorizontalBox {
                 Text { text: "Paket Soal"; font-size: 18px; font-weight: 700; }
                 Rectangle { horizontal-stretch: 1; }
-                Button { text: "Import JSON"; clicked => { import-json(); } }
+                Text { text: "Buat paket terlebih dahulu, lalu tambahkan JSON per kategori dari halaman detail."; }
             }
             HorizontalBox {
                 LineEdit {
@@ -75,7 +104,7 @@ export component MainWindow inherits Window {
                     placeholder-text: "Deskripsi paket";
                     horizontal-stretch: 2;
                 }
-                Button { text: "Tambah"; clicked => { create-package(selected-package-name, selected-package-description); } }
+                Button { text: "Tambah"; primary: true; clicked => { create-package(selected-package-name, selected-package-description); } }
                 Button {
                     text: "Edit";
                     enabled: selected-package >= 0;
@@ -103,57 +132,200 @@ export component MainWindow inherits Window {
             }
             HorizontalBox {
                 Button { text: "Detail"; enabled: selected-package >= 0; clicked => { open-detail(); } }
-                Button { text: "Mulai Simulasi"; enabled: selected-package >= 0; clicked => { start-simulation(); } }
+                Button { text: "Mulai Simulasi"; primary: true; enabled: selected-package >= 0; clicked => { start-simulation(); } }
             }
         }
 
         if confirm-kind == "" && page == "detail": VerticalBox {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
             HorizontalBox {
                 Text { text: "Detail Paket"; font-size: 18px; font-weight: 700; }
                 Rectangle { horizontal-stretch: 1; }
                 Button { text: "Kembali"; clicked => { page = "packages"; } }
             }
             Text { text: detail-text; font-size: 15px; }
+            Text {
+                text: "Salin Prompt untuk meminta AI melakukan riset web dan membuat JSON. Setelah itu impor hasilnya. Impor dapat parsial hingga kuota kategori terpenuhi.";
+                wrap: word-wrap;
+            }
+            HorizontalBox {
+                Button {
+                    text: "Import TWK JSON";
+                    enabled: twk-remaining > 0;
+                    clicked => { import-category("TWK"); }
+                }
+                Button {
+                    text: "Prompt JSON TWK";
+                    enabled: twk-remaining > 0;
+                    clicked => { show-category-prompt("TWK"); }
+                }
+            }
+            HorizontalBox {
+                Button {
+                    text: "Import TIU JSON";
+                    enabled: tiu-remaining > 0;
+                    clicked => { import-category("TIU"); }
+                }
+                Button {
+                    text: "Prompt JSON TIU";
+                    enabled: tiu-remaining > 0;
+                    clicked => { show-category-prompt("TIU"); }
+                }
+            }
+            HorizontalBox {
+                Button {
+                    text: "Import TKP JSON";
+                    enabled: tkp-remaining > 0;
+                    clicked => { import-category("TKP"); }
+                }
+                Button {
+                    text: "Prompt JSON TKP";
+                    enabled: tkp-remaining > 0;
+                    clicked => { show-category-prompt("TKP"); }
+                }
+            }
+            Text { text: status-text; font-size: 13px; wrap: word-wrap; }
+            Button { text: "Mulai Simulasi"; primary: true; enabled: selected-package >= 0; clicked => { start-simulation(); } }
         }
 
         if confirm-kind == "" && page == "simulation": VerticalBox {
+            vertical-stretch: 1;
+            padding: 16px;
+            spacing: 12px;
             HorizontalBox {
                 Text { text: progress-text; font-size: 15px; font-weight: 700; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: timer-text; font-size: 18px; color: #b91c1c; font-weight: 700; }
                 Button { text: review-button-text; clicked => { toggle-review(); } }
-                Button { text: "Kumpulkan"; clicked => { confirm-kind = "submit"; } }
+                Button { text: "Kumpulkan"; primary: true; clicked => { confirm-kind = "submit"; } }
             }
-            Text { text: question-text; font-size: 18px; wrap: word-wrap; }
-            VerticalBox {
-                for item[index] in option-list: Rectangle {
-                    height: 52px;
-                    border-width: 1px;
-                    border-radius: 6px;
-                    HorizontalLayout {
-                        padding: 10px;
-                        Text { text: item; vertical-alignment: center; }
-                    }
-                    TouchArea { clicked => { choose-option(index); } }
-                }
-            }
-            Rectangle { vertical-stretch: 1; }
             HorizontalBox {
-                Text { text: "Navigasi:"; }
-                ScrollView {
-                    horizontal-stretch: 1;
-                    horizontal-scrollbar-policy: always-off;
-                    HorizontalLayout {
-                        for item[index] in navigator-list: Button {
-                            text: item;
-                            clicked => { select-question(index); }
+                vertical-stretch: 1;
+                VerticalBox {
+                    width: 290px;
+                    Text { text: "Navigasi Soal"; font-size: 16px; font-weight: 700; }
+                    HorizontalBox {
+                        Rectangle { width: 12px; height: 12px; background: #e5e7eb; }
+                        Text { text: "Belum dijawab"; font-size: 11px; horizontal-stretch: 1; }
+                        Rectangle { width: 12px; height: 12px; background: #bbf7d0; }
+                        Text { text: "Dijawab"; font-size: 11px; horizontal-stretch: 1; }
+                    }
+                    HorizontalBox {
+                        Rectangle { width: 12px; height: 12px; background: #fed7aa; }
+                        Text { text: "Ditinjau"; font-size: 11px; horizontal-stretch: 1; }
+                        Rectangle { width: 12px; height: 12px; background: #ddd6fe; }
+                        Text { text: "Dijawab + ditinjau"; font-size: 11px; horizontal-stretch: 1; }
+                    }
+                    Text { text: "Bingkai biru menandai soal aktif."; font-size: 11px; }
+                    ListView {
+                        vertical-stretch: 1;
+                        for row[row-index] in navigator-rows: HorizontalBox {
+                            height: 40px;
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-question == row-index * 4 ? 2px : 1px;
+                                border-color: selected-question == row-index * 4 ? #2563eb : #d1d5db;
+                                border-radius: 4px;
+                                background: navigator-status[row-index * 4] == 3 ? #ddd6fe
+                                    : navigator-status[row-index * 4] == 2 ? #fed7aa
+                                    : navigator-status[row-index * 4] == 1 ? #bbf7d0 : #e5e7eb;
+                                Text {
+                                    text: navigator-list[row-index * 4];
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    enabled: navigator-list[row-index * 4] != "";
+                                    clicked => { select-question(row-index * 4); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-question == row-index * 4 + 1 ? 2px : 1px;
+                                border-color: selected-question == row-index * 4 + 1 ? #2563eb : #d1d5db;
+                                border-radius: 4px;
+                                background: navigator-status[row-index * 4 + 1] == 3 ? #ddd6fe
+                                    : navigator-status[row-index * 4 + 1] == 2 ? #fed7aa
+                                    : navigator-status[row-index * 4 + 1] == 1 ? #bbf7d0 : #e5e7eb;
+                                Text {
+                                    text: navigator-list[row-index * 4 + 1];
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    enabled: navigator-list[row-index * 4 + 1] != "";
+                                    clicked => { select-question(row-index * 4 + 1); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-question == row-index * 4 + 2 ? 2px : 1px;
+                                border-color: selected-question == row-index * 4 + 2 ? #2563eb : #d1d5db;
+                                border-radius: 4px;
+                                background: navigator-status[row-index * 4 + 2] == 3 ? #ddd6fe
+                                    : navigator-status[row-index * 4 + 2] == 2 ? #fed7aa
+                                    : navigator-status[row-index * 4 + 2] == 1 ? #bbf7d0 : #e5e7eb;
+                                Text {
+                                    text: navigator-list[row-index * 4 + 2];
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    enabled: navigator-list[row-index * 4 + 2] != "";
+                                    clicked => { select-question(row-index * 4 + 2); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-question == row-index * 4 + 3 ? 2px : 1px;
+                                border-color: selected-question == row-index * 4 + 3 ? #2563eb : #d1d5db;
+                                border-radius: 4px;
+                                background: navigator-status[row-index * 4 + 3] == 3 ? #ddd6fe
+                                    : navigator-status[row-index * 4 + 3] == 2 ? #fed7aa
+                                    : navigator-status[row-index * 4 + 3] == 1 ? #bbf7d0 : #e5e7eb;
+                                Text {
+                                    text: navigator-list[row-index * 4 + 3];
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    enabled: navigator-list[row-index * 4 + 3] != "";
+                                    clicked => { select-question(row-index * 4 + 3); }
+                                }
+                            }
                         }
                     }
+                }
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    Text { text: question-text; font-size: 18px; wrap: word-wrap; }
+                    VerticalBox {
+                        for item[index] in option-list: Rectangle {
+                            height: 52px;
+                            border-width: 1px;
+                            border-radius: 6px;
+                            HorizontalLayout {
+                                padding: 10px;
+                                Text { text: item; vertical-alignment: center; }
+                            }
+                            TouchArea { clicked => { choose-option(index); } }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
                 }
             }
         }
 
         if confirm-kind == "" && page == "result": VerticalBox {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
             Text { text: "Hasil Simulasi"; font-size: 20px; font-weight: 700; }
             Text { text: result-text; font-size: 16px; wrap: word-wrap; }
             ScrollView {
@@ -164,6 +336,9 @@ export component MainWindow inherits Window {
         }
 
         if confirm-kind == "" && page == "history": VerticalBox {
+            vertical-stretch: 1;
+            padding: 24px;
+            spacing: 12px;
             HorizontalBox {
                 Text { text: "Riwayat Simulasi"; font-size: 18px; font-weight: 700; }
                 Rectangle { horizontal-stretch: 1; }
@@ -180,7 +355,37 @@ export component MainWindow inherits Window {
             }
         }
 
-        if confirm-kind != "": Rectangle {
+        if confirm-kind == "prompt": Rectangle {
+            vertical-stretch: 1;
+            border-width: 1px;
+            border-radius: 8px;
+            background: #f3f4f6;
+            VerticalBox {
+                padding: 16px;
+                Text {
+                    text: "Prompt JSON " + prompt-category;
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+                Text {
+                    text: "Klik Pilih Semua, lalu tekan Ctrl+C (atau klik kanan dan pilih Copy).";
+                    wrap: word-wrap;
+                }
+                prompt-editor := TextEdit {
+                    text: prompt-text;
+                    read-only: true;
+                    wrap: word-wrap;
+                    vertical-stretch: 1;
+                }
+                HorizontalBox {
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: "Pilih Semua"; clicked => { prompt-editor.select-all(); } }
+                    Button { text: "Tutup"; clicked => { confirm-kind = ""; } }
+                }
+            }
+        }
+
+        if confirm-kind != "" && confirm-kind != "prompt": Rectangle {
                 height: 160px;
                 border-width: 1px;
                 border-radius: 8px;

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Local};
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-use crate::domain::import::ImportPackage;
+use crate::domain::import::CategoryImportFile;
 use crate::domain::question::Question;
 use crate::domain::PackageSummary;
 use crate::infrastructure::database::Database;
@@ -43,6 +43,20 @@ fn string_model(values: Vec<String>) -> ModelRc<SharedString> {
             .map(SharedString::from)
             .collect::<Vec<_>>(),
     )))
+}
+
+fn int_model(values: Vec<i32>) -> ModelRc<i32> {
+    ModelRc::from(Rc::new(VecModel::from(values)))
+}
+
+fn navigator_models(
+    mut items: Vec<String>,
+    mut statuses: Vec<i32>,
+) -> (Vec<String>, Vec<i32>, Vec<String>) {
+    let row_count = items.len().div_ceil(4);
+    items.resize(row_count * 4, String::new());
+    statuses.resize(row_count * 4, 0);
+    (items, statuses, vec![String::new(); row_count])
 }
 
 fn format_datetime(value: &str) -> String {
@@ -100,6 +114,98 @@ fn refresh_packages(window: &MainWindow, database: &Database, state: &mut AppSta
     }
 }
 
+fn update_package_detail(window: &MainWindow, state: &AppState) {
+    if let Some(package) = state
+        .packages
+        .iter()
+        .find(|package| Some(package.id) == state.selected_package)
+    {
+        window.set_twk_remaining((30 - package.twk).max(0) as i32);
+        window.set_tiu_remaining((35 - package.tiu).max(0) as i32);
+        window.set_tkp_remaining((45 - package.tkp).max(0) as i32);
+        window.set_detail_text(SharedString::from(format!(
+            "{}\n{}\nTWK: {} / 30 (sisa {})  |  TIU: {} / 35 (sisa {})  |  TKP: {} / 45 (sisa {})\nTotal: {} / 110\nDibuat: {}",
+            package.name,
+            package.description,
+            package.twk,
+            30 - package.twk,
+            package.tiu,
+            35 - package.tiu,
+            package.tkp,
+            45 - package.tkp,
+            package.total(),
+            format_datetime(&package.created_at)
+        )));
+    }
+}
+
+fn build_category_prompt(category: &str, question_count: usize) -> Option<String> {
+    let (category_name, topic_guidance, answer_guidance) = match category {
+        "TWK" => (
+            "Tes Wawasan Kebangsaan (TWK)",
+            "Cakup wawasan kebangsaan yang relevan dengan kisi-kisi resmi terbaru, seperti Pancasila, UUD 1945, Bhinneka Tunggal Ika, NKRI, nasionalisme, integritas, bela negara, dan tata negara.",
+            "Setiap soal wajib mempunyai tepat 5 opsi A-E dan tepat satu opsi dengan is_correct true. Empat opsi lain is_correct false. Jangan mengisi tkp_score.",
+        ),
+        "TIU" => (
+            "Tes Intelegensia Umum (TIU)",
+            "Cakup kemampuan verbal, numerik, dan logika sesuai pola/kisi-kisi resmi terbaru. Semua soal harus sepenuhnya berbasis teks: dilarang membuat soal yang memerlukan gambar, diagram, grafik, tabel visual, pola visual, atau lampiran apa pun. Jika menguji geometri atau pola, jelaskan seluruh informasi dengan teks dan angka.",
+            "Setiap soal wajib mempunyai tepat 5 opsi A-E dan tepat satu opsi dengan is_correct true. Empat opsi lain is_correct false. Jangan mengisi tkp_score.",
+        ),
+        "TKP" => (
+            "Tes Karakteristik Pribadi (TKP)",
+            "Buat skenario kerja yang realistis dan orisinal untuk pelayanan publik, integritas, profesionalisme, kerja sama, adaptasi, dan pengambilan keputusan. Hindari pilihan yang ambigu; setiap opsi mencerminkan kualitas respons yang berbeda.",
+            "Setiap soal wajib mempunyai tepat 5 opsi A-E, masing-masing memakai tkp_score integer unik 1, 2, 3, 4, dan 5. Skor 5 untuk respons paling efektif dan skor 1 untuk yang paling tidak efektif. Jangan memakai is_correct.",
+        ),
+        _ => return None,
+    };
+
+    let template = r#"Bertindaklah sebagai peneliti dan penyusun soal latihan CPNS SKD.
+
+RISET INTERNET WAJIB SEBELUM MENULIS:
+1. Gunakan kemampuan browsing/search internet sekarang; jangan hanya mengandalkan ingatan.
+2. Cari pengumuman resmi tentang CPNS/SKD yang terkait Februari 2027 dan verifikasi apakah jadwal, kisi-kisi, atau aturan untuk periode tersebut memang sudah diumumkan.
+3. Telusuri pola dan materi dari sumber primer terbaru, utamakan BKN (bkn.go.id), Kementerian PANRB (menpan.go.id), serta JDIH/peraturan resmi pemerintah. Gunakan sumber sekunder hanya sebagai pelengkap, bukan dasar klaim.
+4. Jangan mengarang jadwal, kisi-kisi, aturan, atau menyatakan soal ini sebagai soal resmi. Jika informasi Februari 2027 belum tersedia, gunakan aturan/kisi-kisi resmi terbaru yang benar-benar ditemukan dan jelaskan keterbatasan itu secara singkat di explanation.
+5. Buat soal latihan yang BARU dan orisinal berdasarkan kompetensi serta pola umum yang terverifikasi. Jangan menyalin soal ujian resmi, bocoran, atau materi berhak cipta.
+
+KATEGORI: {{CATEGORY}}
+JUMLAH WAJIB: tepat {{COUNT}} soal. Buat soal yang bermutu, beragam, tidak duplikat, jelas, memiliki satu jawaban terbaik bila kategorinya TWK/TIU, serta dilengkapi pembahasan yang menjelaskan alasan jawabannya.
+
+PANDUAN MATERI:
+{{TOPIC}}
+
+PANDUAN OPSI DAN EVALUASI:
+{{ANSWERS}}
+Setiap soal harus memiliki field prompt (string), explanation (string), dan options (array). Sertakan referensi sumber resmi yang benar-benar dibuka, berupa nama sumber dan URL, secara ringkas di dalam explanation setiap soal. Jangan membuat field category, id, atau field lain.
+
+OUTPUT:
+- Keluarkan HANYA JSON valid berupa array soal, tanpa Markdown/code fence, pembuka, atau catatan di luar JSON agar bisa langsung diimpor ke aplikasi.
+- Struktur tepat:
+[
+  {
+    "prompt": "Teks soal",
+    "explanation": "Pembahasan dan alasan evaluasi. Referensi: nama sumber - https://alamat-resmi",
+    "options": [
+      {"label": "A", "text": "Teks opsi", "is_correct": true},
+      {"label": "B", "text": "Teks opsi", "is_correct": false},
+      {"label": "C", "text": "Teks opsi", "is_correct": false},
+      {"label": "D", "text": "Teks opsi", "is_correct": false},
+      {"label": "E", "text": "Teks opsi", "is_correct": false}
+    ]
+  }
+]
+- Untuk TKP, ganti is_correct dengan tkp_score integer sesuai panduan TKP di atas.
+- Pastikan JSON dapat diparse, tanda kutip/karakter khusus di-escape dengan benar, jumlah soal tepat, label opsi unik, dan aturan kategori dipatuhi."#;
+
+    Some(
+        template
+            .replace("{{CATEGORY}}", category_name)
+            .replace("{{COUNT}}", &question_count.to_string())
+            .replace("{{TOPIC}}", topic_guidance)
+            .replace("{{ANSWERS}}", answer_guidance),
+    )
+}
+
 fn load_question(window: &MainWindow, database: &Database, state: &mut AppState) {
     let Some(simulation_id) = state.active_simulation else {
         return;
@@ -150,22 +256,32 @@ fn load_question(window: &MainWindow, database: &Database, state: &mut AppState)
     }
     window.set_option_list(string_model(options));
 
+    let mut navigator_statuses = Vec::with_capacity(state.questions.len());
     let navigator = state
         .questions
         .iter()
         .enumerate()
         .map(|(index, item)| {
             let answer = answers.get(&item.id).copied().unwrap_or_default();
-            let answered = if answer.selected_option_id.is_some() {
-                "[x]"
-            } else {
-                "[ ]"
-            };
-            let marked = if answer.marked_for_review { " *" } else { "" };
-            format!("{} {}{}", index + 1, answered, marked)
+            navigator_statuses.push(
+                match (
+                    answer.selected_option_id.is_some(),
+                    answer.marked_for_review,
+                ) {
+                    (false, false) => 0,
+                    (true, false) => 1,
+                    (false, true) => 2,
+                    (true, true) => 3,
+                },
+            );
+            (index + 1).to_string()
         })
         .collect();
+    let (navigator, navigator_statuses, navigator_rows) =
+        navigator_models(navigator, navigator_statuses);
     window.set_navigator_list(string_model(navigator));
+    window.set_navigator_status(int_model(navigator_statuses));
+    window.set_navigator_rows(string_model(navigator_rows));
     window.set_selected_question(state.selected_question as i32);
 
     match current_answer.selected_option_id {
@@ -343,34 +459,85 @@ fn main() -> anyhow::Result<()> {
     let weak = window.as_weak();
     let database_import = database.clone();
     let state_import = state.clone();
-    window.on_import_json({
+    window.on_import_category({
         let weak = weak.clone();
-        move || {
+        move |category| {
             if let Some(window) = weak.upgrade() {
+                let package_id = state_import.lock().unwrap().selected_package;
+                let Some(package_id) = package_id else {
+                    window.set_status_text("Pilih paket terlebih dahulu.".into());
+                    return;
+                };
                 let path = rfd::FileDialog::new()
                     .add_filter("JSON", &["json"])
-                    .set_title("Pilih paket soal JSON")
+                    .set_title(format!("Pilih JSON soal {}", category))
                     .pick_file();
                 if let Some(path) = path {
                     match std::fs::read_to_string(&path)
                         .map_err(anyhow::Error::from)
                         .and_then(|text| {
-                            serde_json::from_str::<ImportPackage>(&text).map_err(Into::into)
+                            serde_json::from_str::<CategoryImportFile>(&text).map_err(Into::into)
                         })
-                        .and_then(|package| database_import.import_package(&package))
-                    {
-                        Ok(_) => {
-                            refresh_packages(
-                                &window,
-                                &database_import,
-                                &mut state_import.lock().unwrap(),
-                            );
-                            window.set_status_text("Import JSON berhasil.".into());
+                        .and_then(|file| {
+                            database_import.import_category_questions(
+                                package_id,
+                                category.as_str(),
+                                file.into_questions(),
+                            )
+                        }) {
+                        Ok(imported_count) => {
+                            let mut state = state_import.lock().unwrap();
+                            refresh_packages(&window, &database_import, &mut state);
+                            update_package_detail(&window, &state);
+                            window.set_status_text(SharedString::from(format!(
+                                "Import {category} berhasil: {imported_count} soal ditambahkan."
+                            )));
                         }
-                        Err(error) => window
-                            .set_status_text(SharedString::from(format!("Import gagal: {error}"))),
+                        Err(error) => window.set_status_text(SharedString::from(format!(
+                            "Import {category} gagal: {error}"
+                        ))),
                     }
                 }
+            }
+        }
+    });
+
+    let prompt_state = state.clone();
+    window.on_show_category_prompt({
+        let weak = weak.clone();
+        move |category| {
+            if let Some(window) = weak.upgrade() {
+                let remaining = {
+                    let state = prompt_state.lock().unwrap();
+                    state
+                        .packages
+                        .iter()
+                        .find(|package| Some(package.id) == state.selected_package)
+                        .map(|package| match category.as_str() {
+                            "TWK" => 30_i64 - package.twk,
+                            "TIU" => 35_i64 - package.tiu,
+                            "TKP" => 45_i64 - package.tkp,
+                            _ => 0,
+                        })
+                };
+                let Some(remaining) = remaining else {
+                    window.set_status_text("Pilih paket terlebih dahulu.".into());
+                    return;
+                };
+                if remaining <= 0 {
+                    window.set_status_text(SharedString::from(format!(
+                        "Kuota soal {category} sudah terpenuhi."
+                    )));
+                    return;
+                }
+                let Some(prompt) = build_category_prompt(category.as_str(), remaining as usize)
+                else {
+                    window.set_status_text("Kategori prompt tidak dikenal.".into());
+                    return;
+                };
+                window.set_prompt_category(category.clone().into());
+                window.set_prompt_text(prompt.into());
+                window.set_confirm_kind("prompt".into());
             }
         }
     });
@@ -404,17 +571,8 @@ fn main() -> anyhow::Result<()> {
         move || {
             if let Some(window) = weak.upgrade() {
                 let state = state_detail.lock().unwrap();
-                if let Some(package) = state.packages.iter().find(|item| Some(item.id) == state.selected_package) {
-                    window.set_detail_text(SharedString::from(format!(
-                        "{}\n{}\nTWK: {} / 30  |  TIU: {} / 35  |  TKP: {} / 45\nTotal: {} / 110\nDibuat: {}",
-                        package.name,
-                        package.description,
-                        package.twk,
-                        package.tiu,
-                        package.tkp,
-                        package.total(),
-                        format_datetime(&package.created_at)
-                    )));
+                if state.selected_package.is_some() {
+                    update_package_detail(&window, &state);
                     window.set_page("detail".into());
                 }
             }
@@ -695,4 +853,43 @@ fn main() -> anyhow::Result<()> {
 
     window.run()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::{build_category_prompt, navigator_models};
+
+    #[test]
+    fn prompts_require_web_research_and_match_category_import_counts() {
+        let twk = build_category_prompt("TWK", 7).unwrap();
+        assert!(twk.contains("Gunakan kemampuan browsing/search internet sekarang"));
+        assert!(twk.contains("Februari 2027"));
+        assert!(twk.contains("tepat 7 soal"));
+
+        let tiu = build_category_prompt("TIU", 12).unwrap();
+        assert!(tiu.contains("dilarang membuat soal yang memerlukan gambar"));
+        assert!(tiu.contains("tepat 12 soal"));
+
+        let tkp = build_category_prompt("TKP", 4).unwrap();
+        assert!(tkp.contains("tkp_score integer unik 1, 2, 3, 4, dan 5"));
+        assert!(tkp.contains("tepat 4 soal"));
+        assert!(build_category_prompt("UNKNOWN", 1).is_none());
+    }
+
+    #[test]
+    fn navigator_items_are_grouped_into_four_column_rows() {
+        let (items, statuses, rows) = navigator_models(
+            (1..=5).map(|n| n.to_string()).collect(),
+            vec![0, 1, 2, 3, 0],
+        );
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(items.len(), 8);
+        assert_eq!(items[0], "1");
+        assert_eq!(items[4], "5");
+        assert_eq!(items[5], "");
+        assert_eq!(statuses.len(), 8);
+        assert_eq!(statuses[3], 3);
+        assert_eq!(statuses[5], 0);
+    }
 }

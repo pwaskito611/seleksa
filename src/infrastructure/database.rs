@@ -6,7 +6,7 @@ use anyhow::{bail, Context, Result};
 use chrono::{Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::domain::import::ImportPackage;
+use crate::domain::import::{CategoryImportQuestion, ImportQuestion};
 use crate::domain::question::{Question, QuestionOption};
 use crate::domain::result::Evaluation;
 use crate::domain::{Category, PackageSummary};
@@ -109,17 +109,71 @@ impl Database {
         Ok(())
     }
 
-    pub fn import_package(&self, imported: &ImportPackage) -> Result<i64> {
-        validate_import(imported)?;
+    pub fn import_category_questions(
+        &self,
+        package_id: i64,
+        expected_category: &str,
+        questions: Vec<CategoryImportQuestion>,
+    ) -> Result<usize> {
+        let category = Category::from_str(expected_category)
+            .ok_or_else(|| anyhow::anyhow!("Kategori import tidak valid: {expected_category}"))?;
+        if questions.is_empty() {
+            bail!("File JSON tidak berisi soal");
+        }
+        for (index, question) in questions.iter().enumerate() {
+            if let Some(actual) = question.category.as_deref() {
+                if actual != expected_category {
+                    bail!(
+                        "Soal {} memiliki kategori {}, padahal file ini diimpor sebagai {}",
+                        index + 1,
+                        actual,
+                        expected_category
+                    );
+                }
+            }
+        }
+        let questions: Vec<ImportQuestion> = questions
+            .into_iter()
+            .map(|question| question.into_question(expected_category))
+            .collect();
+        validate_questions(&questions)?;
+        let count_to_add = questions.len() as i64;
+        let limit = match category {
+            Category::TWK => 30,
+            Category::TIU => 35,
+            Category::TKP => 45,
+        };
+
         let mut db = self.connection.lock().unwrap();
         let tx = db.transaction()?;
-        let now = Utc::now().to_rfc3339();
-        tx.execute(
-            "INSERT INTO packages(name, description, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            params![imported.name.trim(), imported.description.trim(), now, now],
+        let package_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM packages WHERE id=?)",
+            params![package_id],
+            |row| row.get(0),
         )?;
-        let package_id = tx.last_insert_rowid();
-        for (question_index, question) in imported.questions.iter().enumerate() {
+        if !package_exists {
+            bail!("Paket soal tidak ditemukan");
+        }
+        let existing_count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM questions WHERE package_id=? AND category=?",
+            params![package_id, expected_category],
+            |row| row.get(0),
+        )?;
+        if existing_count + count_to_add > limit {
+            bail!(
+                "Jumlah {} melebihi batas {} soal. Saat ini {} soal, tersedia {} slot.",
+                expected_category,
+                limit,
+                existing_count,
+                limit - existing_count
+            );
+        }
+        let mut position: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(position) + 1, 0) FROM questions WHERE package_id=?",
+            params![package_id],
+            |row| row.get(0),
+        )?;
+        for question in &questions {
             tx.execute(
                 "INSERT INTO questions(package_id, category, prompt, explanation, position)
                  VALUES (?, ?, ?, ?, ?)",
@@ -128,9 +182,10 @@ impl Database {
                     question.category,
                     question.prompt,
                     question.explanation,
-                    question_index
+                    position
                 ],
             )?;
+            position += 1;
             let question_id = tx.last_insert_rowid();
             for (option_index, option) in question.options.iter().enumerate() {
                 tx.execute(
@@ -147,8 +202,12 @@ impl Database {
                 )?;
             }
         }
+        tx.execute(
+            "UPDATE packages SET updated_at=? WHERE id=?",
+            params![Utc::now().to_rfc3339(), package_id],
+        )?;
         tx.commit()?;
-        Ok(package_id)
+        Ok(count_to_add as usize)
     }
 
     pub fn start_simulation(&self, package_id: i64) -> Result<i64> {
@@ -543,11 +602,8 @@ impl Database {
     }
 }
 
-pub fn validate_import(imported: &ImportPackage) -> Result<()> {
-    if imported.name.trim().is_empty() {
-        bail!("Nama paket tidak boleh kosong");
-    }
-    for (question_index, question) in imported.questions.iter().enumerate() {
+pub fn validate_questions(questions: &[ImportQuestion]) -> Result<()> {
+    for (question_index, question) in questions.iter().enumerate() {
         let category = Category::from_str(&question.category).ok_or_else(|| {
             anyhow::anyhow!(
                 "Soal {}: kategori '{}' tidak valid",
@@ -575,9 +631,25 @@ pub fn validate_import(imported: &ImportPackage) -> Result<()> {
                     question_index + 1
                 );
             }
+            if question
+                .options
+                .iter()
+                .any(|option| option.tkp_score.is_some())
+            {
+                bail!(
+                    "Soal {}: TWK/TIU tidak boleh menggunakan tkp_score",
+                    question_index + 1
+                );
+            }
         } else {
             let mut scores = std::collections::HashSet::new();
             for option in &question.options {
+                if option.is_correct {
+                    bail!(
+                        "Soal {}: TKP menggunakan tkp_score, bukan is_correct",
+                        question_index + 1
+                    );
+                }
                 match option.tkp_score {
                     Some(score) if (1..=5).contains(&score) && scores.insert(score) => {}
                     _ => bail!(
@@ -606,65 +678,74 @@ pub fn validate_import(imported: &ImportPackage) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::import::{ImportOption, ImportQuestion};
+    use crate::domain::import::{CategoryImportFile, CategoryImportQuestion, ImportOption};
 
-    fn package_with_110_questions() -> ImportPackage {
-        let mut questions = Vec::new();
-        for category in ["TWK"; 30]
-            .into_iter()
-            .chain(["TIU"; 35])
-            .chain(["TKP"; 45])
-        {
-            let options = if category == "TKP" {
-                vec![
-                    ImportOption {
-                        label: "A".into(),
-                        text: "Skor tertinggi".into(),
-                        is_correct: false,
-                        tkp_score: Some(5),
-                    },
-                    ImportOption {
-                        label: "B".into(),
-                        text: "Skor terendah".into(),
-                        is_correct: false,
-                        tkp_score: Some(1),
-                    },
-                ]
-            } else {
-                vec![
-                    ImportOption {
-                        label: "A".into(),
-                        text: "Benar".into(),
-                        is_correct: true,
-                        tkp_score: None,
-                    },
-                    ImportOption {
-                        label: "B".into(),
-                        text: "Salah".into(),
-                        is_correct: false,
-                        tkp_score: None,
-                    },
-                ]
-            };
-            questions.push(ImportQuestion {
-                category: category.into(),
-                prompt: format!("Pertanyaan {category}"),
-                explanation: "Penjelasan".into(),
-                options,
-            });
+    fn category_questions(category: &str, count: usize) -> Vec<CategoryImportQuestion> {
+        (0..count)
+            .map(|index| {
+                let options = if category == "TKP" {
+                    vec![
+                        ImportOption {
+                            label: "A".into(),
+                            text: "Skor tertinggi".into(),
+                            is_correct: false,
+                            tkp_score: Some(5),
+                        },
+                        ImportOption {
+                            label: "B".into(),
+                            text: "Skor terendah".into(),
+                            is_correct: false,
+                            tkp_score: Some(1),
+                        },
+                    ]
+                } else {
+                    vec![
+                        ImportOption {
+                            label: "A".into(),
+                            text: "Benar".into(),
+                            is_correct: true,
+                            tkp_score: None,
+                        },
+                        ImportOption {
+                            label: "B".into(),
+                            text: "Salah".into(),
+                            is_correct: false,
+                            tkp_score: None,
+                        },
+                    ]
+                };
+                CategoryImportQuestion {
+                    category: None,
+                    prompt: format!("Pertanyaan {category} {index}"),
+                    explanation: "Penjelasan".into(),
+                    options,
+                }
+            })
+            .collect()
+    }
+
+    fn add_complete_package(database: &Database) -> i64 {
+        let package_id = database.create_package("Paket uji", "").unwrap();
+        for (category, count) in [("TWK", 30), ("TIU", 35), ("TKP", 45)] {
+            database
+                .import_category_questions(
+                    package_id,
+                    category,
+                    category_questions(category, count),
+                )
+                .unwrap();
         }
-        ImportPackage {
-            name: "Paket uji".into(),
-            description: String::new(),
-            questions,
-        }
+        package_id
     }
 
     #[test]
     fn import_validation_rejects_multiple_correct_answers() {
-        let mut package = package_with_110_questions();
-        package.questions[0].options[1].is_correct = true;
-        assert!(validate_import(&package)
+        let mut questions = category_questions("TWK", 1)
+            .into_iter()
+            .map(|question| question.into_question("TWK"))
+            .collect::<Vec<_>>();
+        questions[0].options[1].is_correct = true;
+        assert!(validate_questions(&questions)
             .unwrap_err()
             .to_string()
             .contains("tepat satu"));
@@ -673,12 +754,7 @@ mod tests {
     #[test]
     fn incomplete_package_cannot_start_simulation() {
         let database = Database::open(Path::new(":memory:")).unwrap();
-        let package = ImportPackage {
-            name: "Belum lengkap".into(),
-            description: String::new(),
-            questions: Vec::new(),
-        };
-        let package_id = database.import_package(&package).unwrap();
+        let package_id = database.create_package("Belum lengkap", "").unwrap();
         assert!(database
             .start_simulation(package_id)
             .unwrap_err()
@@ -689,9 +765,7 @@ mod tests {
     #[test]
     fn simulation_evaluates_categories_and_unanswered_questions() {
         let database = Database::open(Path::new(":memory:")).unwrap();
-        let package_id = database
-            .import_package(&package_with_110_questions())
-            .unwrap();
+        let package_id = add_complete_package(&database);
         let simulation_id = database.start_simulation(package_id).unwrap();
         let questions = database.questions_for_package(package_id).unwrap();
         for question in questions.iter().take(2) {
@@ -699,6 +773,7 @@ mod tests {
                 .save_answer(simulation_id, question.id, Some(question.options[0].id))
                 .unwrap();
         }
+
         let tkp = questions
             .iter()
             .find(|question| question.category == "TKP")
@@ -726,11 +801,118 @@ mod tests {
     }
 
     #[test]
+    fn category_import_appends_to_package_and_enforces_category_limit_atomically() {
+        let database = Database::open(Path::new(":memory:")).unwrap();
+        let package_id = database.create_package("Paket parsial", "").unwrap();
+        let json = r#"[
+            {
+                "prompt": "Pertanyaan TWK",
+                "options": [
+                    {"label": "A", "text": "Benar", "is_correct": true},
+                    {"label": "B", "text": "Salah", "is_correct": false}
+                ]
+            }
+        ]"#;
+        let questions = serde_json::from_str::<CategoryImportFile>(json)
+            .unwrap()
+            .into_questions();
+        assert_eq!(
+            database
+                .import_category_questions(package_id, "TWK", questions)
+                .unwrap(),
+            1
+        );
+
+        let oversized: Vec<_> = (0..30)
+            .map(|_| CategoryImportQuestion {
+                category: None,
+                prompt: "Pertanyaan TWK".into(),
+                explanation: String::new(),
+                options: vec![
+                    ImportOption {
+                        label: "A".into(),
+                        text: "Benar".into(),
+                        is_correct: true,
+                        tkp_score: None,
+                    },
+                    ImportOption {
+                        label: "B".into(),
+                        text: "Salah".into(),
+                        is_correct: false,
+                        tkp_score: None,
+                    },
+                ],
+            })
+            .collect();
+        assert!(database
+            .import_category_questions(package_id, "TWK", oversized)
+            .unwrap_err()
+            .to_string()
+            .contains("melebihi batas"));
+        let package = database.package_list().unwrap().remove(0);
+        assert_eq!(package.twk, 1);
+        assert_eq!(package.tiu, 0);
+        assert_eq!(package.tkp, 0);
+    }
+
+    #[test]
+    fn category_import_rejects_mismatched_category() {
+        let database = Database::open(Path::new(":memory:")).unwrap();
+        let package_id = database.create_package("Paket parsial", "").unwrap();
+        let questions = vec![CategoryImportQuestion {
+            category: Some("TIU".into()),
+            prompt: "Pertanyaan".into(),
+            explanation: String::new(),
+            options: vec![
+                ImportOption {
+                    label: "A".into(),
+                    text: "Benar".into(),
+                    is_correct: true,
+                    tkp_score: None,
+                },
+                ImportOption {
+                    label: "B".into(),
+                    text: "Salah".into(),
+                    is_correct: false,
+                    tkp_score: None,
+                },
+            ],
+        }];
+        assert!(database
+            .import_category_questions(package_id, "TWK", questions)
+            .unwrap_err()
+            .to_string()
+            .contains("padahal file ini diimpor sebagai TWK"));
+        assert_eq!(database.package_list().unwrap()[0].total(), 0);
+    }
+
+    #[test]
+    fn question_validation_rejects_duplicate_labels_and_tkp_scores() {
+        let mut duplicate_labels = category_questions("TWK", 1)
+            .into_iter()
+            .map(|question| question.into_question("TWK"))
+            .collect::<Vec<_>>();
+        duplicate_labels[0].options[1].label = "a".into();
+        assert!(validate_questions(&duplicate_labels)
+            .unwrap_err()
+            .to_string()
+            .contains("label opsi duplikat"));
+
+        let mut duplicate_tkp_scores = category_questions("TKP", 1)
+            .into_iter()
+            .map(|question| question.into_question("TKP"))
+            .collect::<Vec<_>>();
+        duplicate_tkp_scores[0].options[1].tkp_score = Some(5);
+        assert!(validate_questions(&duplicate_tkp_scores)
+            .unwrap_err()
+            .to_string()
+            .contains("bobot TKP"));
+    }
+
+    #[test]
     fn submission_after_deadline_is_marked_expired() {
         let database = Database::open(Path::new(":memory:")).unwrap();
-        let package_id = database
-            .import_package(&package_with_110_questions())
-            .unwrap();
+        let package_id = add_complete_package(&database);
         let simulation_id = database.start_simulation(package_id).unwrap();
         database
             .connection
