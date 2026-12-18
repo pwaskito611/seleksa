@@ -3,6 +3,7 @@ name = "seleksa"
 version = "0.1.0"
 edition = "2021"
 build = "build.rs"
+license = "MIT"
 
 [dependencies]
 slint = "=1.14.1"

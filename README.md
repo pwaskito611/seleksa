@@ -90,3 +90,7 @@ option. For TKP, each option must instead have a unique `tkp_score` from 1 to
 with unique labels. Imports append transactionally and cannot exceed 30 TWK,
 35 TIU, or 45 TKP questions per package. A package can remain incomplete;
 simulation requires all three quotas.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
