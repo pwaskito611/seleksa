@@ -30,6 +30,12 @@ Cargo builds are limited to two concurrent jobs through `.cargo/config.toml`.
 
 ## Linux AppImage
 
+Download the prebuilt x86_64 AppImage for Linux from the
+[v1.0.0 release](https://github.com/pwaskito611/seleksa/releases/tag/v1.0.0).
+Linux is the only supported operating system. If you use another OS, you will
+need to build the application from source; prebuilt packages and support for
+other operating systems are not provided.
+
 Install Rust and `appimagetool`, then build the x86_64 AppImage from the
 repository root:
 
