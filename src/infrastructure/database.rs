@@ -518,7 +518,36 @@ impl Database {
             .map_err(Into::into)
     }
 
-    pub fn review_text(&self, simulation_id: i64) -> Result<String> {
+    pub fn review_question_statuses(&self, simulation_id: i64) -> Result<Vec<i32>> {
+        let db = self.connection.lock().unwrap();
+        let mut stmt = db.prepare(
+            "SELECT CASE
+                        WHEN selected.id IS NULL THEN 0
+                        WHEN q.category='TKP' THEN CASE
+                            WHEN selected.tkp_score=(
+                                SELECT MAX(best.tkp_score)
+                                FROM options best WHERE best.question_id=q.id
+                            ) THEN 1 ELSE 2 END
+                        WHEN selected.is_correct=1 THEN 1
+                        ELSE 2
+                    END
+             FROM simulations s
+             JOIN questions q ON q.package_id=s.package_id
+             LEFT JOIN answers a ON a.simulation_id=s.id AND a.question_id=q.id
+             LEFT JOIN options selected ON selected.id=a.selected_option_id
+             WHERE s.id=?
+             ORDER BY q.position",
+        )?;
+        let rows = stmt.query_map(params![simulation_id], |row| row.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Into::into)
+    }
+
+    pub fn review_question_text(
+        &self,
+        simulation_id: i64,
+        question_index: usize,
+    ) -> Result<Option<String>> {
         let db = self.connection.lock().unwrap();
         let mut stmt = db.prepare(
             "SELECT q.position, q.category, q.prompt, q.explanation,
@@ -536,25 +565,28 @@ impl Database {
                  )
              )
              WHERE s.id=?
-             ORDER BY q.position",
+             ORDER BY q.position
+             LIMIT 1 OFFSET ?",
         )?;
-        let rows = stmt.query_map(params![simulation_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<i64>>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<String>>(8)?,
-                row.get::<_, i64>(9)?,
-            ))
-        })?;
-        let mut review = String::new();
-        for row in rows {
-            let (
+        let question = stmt
+            .query_row(params![simulation_id, question_index as i64], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, i64>(9)?,
+                ))
+            })
+            .optional()?;
+
+        Ok(question.map(
+            |(
                 position,
                 category,
                 prompt,
@@ -565,40 +597,38 @@ impl Database {
                 correct_label,
                 correct_text,
                 marked_for_review,
-            ) = row?;
-            use std::fmt::Write;
-            writeln!(
-                &mut review,
-                "{}. [{}] {}{}\nJawaban Anda: {}\nJawaban benar: {}\nPembahasan: {}\n",
-                position + 1,
-                category,
-                prompt,
-                if marked_for_review != 0 {
-                    " [Ditandai]"
-                } else {
-                    ""
-                },
-                selected_label
-                    .zip(selected_text)
-                    .map(|(label, text)| {
-                        let score = selected_score
-                            .map(|score| format!(" (skor {score})"))
-                            .unwrap_or_default();
-                        format!("{label}. {text}{score}")
-                    })
-                    .unwrap_or_else(|| "Belum dijawab".to_owned()),
-                correct_label
-                    .zip(correct_text)
-                    .map(|(label, text)| format!("{label}. {text}"))
-                    .unwrap_or_else(|| "Lihat bobot opsi TKP".to_owned()),
-                if explanation.is_empty() {
-                    "Tidak tersedia"
-                } else {
-                    &explanation
-                },
-            )?;
-        }
-        Ok(review)
+            )| {
+                format!(
+                    "{}. [{}] {}{}\n\nJawaban Anda:\n{}\n\nJawaban benar:\n{}\n\nPembahasan:\n{}",
+                    position + 1,
+                    category,
+                    prompt,
+                    if marked_for_review != 0 {
+                        " [Ditandai]"
+                    } else {
+                        ""
+                    },
+                    selected_label
+                        .zip(selected_text)
+                        .map(|(label, text)| {
+                            let score = selected_score
+                                .map(|score| format!(" (skor {score})"))
+                                .unwrap_or_default();
+                            format!("{label}. {text}{score}")
+                        })
+                        .unwrap_or_else(|| "Belum dijawab".to_owned()),
+                    correct_label
+                        .zip(correct_text)
+                        .map(|(label, text)| format!("{label}. {text}"))
+                        .unwrap_or_else(|| "Lihat bobot opsi TKP".to_owned()),
+                    if explanation.trim().is_empty() {
+                        "Tidak tersedia"
+                    } else {
+                        &explanation
+                    }
+                )
+            },
+        ))
     }
 }
 
@@ -794,10 +824,50 @@ mod tests {
         assert_eq!(result.correct_count, 2);
         assert_eq!(result.unanswered_count, 107);
         assert!(database.submit_simulation(simulation_id, false).is_err());
+        let review = database
+            .review_question_text(simulation_id, 0)
+            .unwrap()
+            .unwrap();
+        assert!(review.contains("Pertanyaan TWK 0"));
+        assert!(review.contains("Jawaban Anda:\nA. Benar"));
+        assert!(review.contains("Jawaban benar:\nA. Benar"));
+        assert!(review.contains("Pembahasan:\nPenjelasan"));
         assert!(database
-            .review_text(simulation_id)
+            .review_question_text(simulation_id, 4)
+            .unwrap()
             .unwrap()
             .contains("[Ditandai]"));
+    }
+
+    #[test]
+    fn review_pagination_fetches_selected_question_and_marks_answer_status() {
+        let database = Database::open(Path::new(":memory:")).unwrap();
+        let package_id = add_complete_package(&database);
+        let simulation_id = database.start_simulation(package_id).unwrap();
+        let questions = database.questions_for_package(package_id).unwrap();
+        database
+            .save_answer(
+                simulation_id,
+                questions[0].id,
+                Some(questions[0].options[1].id),
+            )
+            .unwrap();
+
+        let statuses = database.review_question_statuses(simulation_id).unwrap();
+        assert_eq!(statuses.len(), 110);
+        assert_eq!(statuses[0], 2);
+        assert_eq!(statuses[1], 0);
+
+        let review = database
+            .review_question_text(simulation_id, 0)
+            .unwrap()
+            .unwrap();
+        assert!(review.contains("Jawaban Anda:\nB. Salah"));
+        assert!(review.contains("Jawaban benar:\nA. Benar"));
+        assert!(database
+            .review_question_text(simulation_id, 110)
+            .unwrap()
+            .is_none());
     }
 
     #[test]

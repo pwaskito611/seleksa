@@ -6,13 +6,19 @@ stored locally in the operating system's application-data directory.
 The app supports package management, validated JSON import, timed simulations,
 automatic submission, TWK/TIU/TKP scoring, answer explanations, and simulation
 history. Packages must contain 30 TWK, 35 TIU, and 45 TKP questions to start a
-simulation. During a simulation, question navigation appears on the left in a
-four-column grid with vertical scrolling. Tile colors indicate unanswered,
+simulation. Package and simulation-history lists scroll vertically as their
+entries grow. During a simulation, question navigation appears on the left in
+a four-column grid with vertical scrolling. Tile colors indicate unanswered,
 answered, review-marked, and answered-plus-review-marked questions; a blue
-border marks the current question. The simulation view hides package/history
-navigation to keep attention on the test. The interface uses GNOME HIG-inspired
+border marks the current question. Simulation results show one question at a
+time, with a four-column question navigator and previous/next pagination.
+Selecting a question loads its answer, the correct answer, and its explanation.
+The simulation view hides package/history navigation to keep attention on the
+test. The interface uses GNOME HIG-inspired
 patterns: a contextual header bar, restrained controls, consistent spacing, and
-a clear primary action.
+a clear primary action. Each history entry has a **Detail** button that opens
+the question-by-question review, including your answer, the correct answer,
+and the explanation.
 
 ## Run
 
@@ -43,7 +49,10 @@ File boleh berupa array langsung atau object dengan field `questions`; field
 Prompt secara eksplisit meminta verifikasi informasi CPNS/SKD Februari 2027,
 tidak mengarang jadwal jika belum ada pengumuman resmi, mencantumkan referensi
 resmi di pembahasan, dan membuat soal latihan orisinal. Prompt TIU melarang soal
-berbasis gambar, diagram, grafik, atau visual.
+berbasis gambar, diagram, grafik, atau visual. Prompt untuk seluruh kategori SKD
+juga menargetkan tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%
+lebih tinggi daripada soal latihan CPNS standar, tanpa membuat soal ambigu,
+bertele-tele, atau di luar kisi-kisi.
 
 ```json
 [

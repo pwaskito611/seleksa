@@ -22,6 +22,9 @@ struct AppState {
     active_simulation: Option<i64>,
     questions: Vec<Question>,
     selected_question: usize,
+    review_simulation_id: Option<i64>,
+    review_question_count: usize,
+    selected_review_question: usize,
 }
 
 impl Default for AppState {
@@ -32,6 +35,9 @@ impl Default for AppState {
             active_simulation: None,
             questions: Vec::new(),
             selected_question: 0,
+            review_simulation_id: None,
+            review_question_count: 0,
+            selected_review_question: 0,
         }
     }
 }
@@ -57,6 +63,57 @@ fn navigator_models(
     items.resize(row_count * 4, String::new());
     statuses.resize(row_count * 4, 0);
     (items, statuses, vec![String::new(); row_count])
+}
+
+fn set_review_session(
+    window: &MainWindow,
+    database: &Database,
+    state: &mut AppState,
+    simulation_id: i64,
+) -> anyhow::Result<()> {
+    let statuses = database.review_question_statuses(simulation_id)?;
+    if statuses.is_empty() {
+        anyhow::bail!("Tidak ada soal untuk ditampilkan pada hasil simulasi ini");
+    }
+
+    let question_count = statuses.len();
+    let (questions, statuses, rows) = navigator_models(
+        (1..=question_count)
+            .map(|number| number.to_string())
+            .collect(),
+        statuses,
+    );
+    state.review_simulation_id = Some(simulation_id);
+    state.review_question_count = question_count;
+    state.selected_review_question = 0;
+    window.set_review_navigator_list(string_model(questions));
+    window.set_review_navigator_status(int_model(statuses));
+    window.set_review_navigator_rows(string_model(rows));
+    window.set_review_question_count(question_count as i32);
+    window.set_selected_review_question(0);
+    load_review_question(window, database, state)
+}
+
+fn load_review_question(
+    window: &MainWindow,
+    database: &Database,
+    state: &AppState,
+) -> anyhow::Result<()> {
+    let simulation_id = state
+        .review_simulation_id
+        .ok_or_else(|| anyhow::anyhow!("Hasil simulasi belum dipilih"))?;
+    let text = database
+        .review_question_text(simulation_id, state.selected_review_question)?
+        .ok_or_else(|| anyhow::anyhow!("Soal evaluasi tidak ditemukan"))?;
+
+    window.set_review_progress_text(SharedString::from(format!(
+        "Soal {} dari {}",
+        state.selected_review_question + 1,
+        state.review_question_count
+    )));
+    window.set_review_question_text(SharedString::from(text));
+    window.set_selected_review_question(state.selected_review_question as i32);
+    Ok(())
 }
 
 fn format_datetime(value: &str) -> String {
@@ -170,6 +227,11 @@ RISET INTERNET WAJIB SEBELUM MENULIS:
 
 KATEGORI: {{CATEGORY}}
 JUMLAH WAJIB: tepat {{COUNT}} soal. Buat soal yang bermutu, beragam, tidak duplikat, jelas, memiliki satu jawaban terbaik bila kategorinya TWK/TIU, serta dilengkapi pembahasan yang menjelaskan alasan jawabannya.
+
+TARGET TANTANGAN:
+- Naikkan tingkat kesulitan dan beban kognitif pengerjaan sekitar 50% dibanding soal latihan CPNS standar.
+- Buat soal lebih menantang secara wajar, misalnya dengan penalaran beberapa tahap, penerapan konsep pada konteks baru, atau skenario yang perlu dianalisis cermat.
+- Jangan menambah kesulitan dengan soal bertele-tele, informasi tidak relevan, ambiguitas, jebakan tidak adil, atau materi di luar kisi-kisi. Soal harus tetap jelas, dapat dijawab, dan sesuai kategori.
 
 PANDUAN MATERI:
 {{TOPIC}}
@@ -321,8 +383,21 @@ fn submit_result(
         Ok(result) => {
             state.active_simulation = None;
             window.set_page("result".into());
+            let status = match database.simulation_status(simulation_id) {
+                Ok(status) if status == "EXPIRED" || expired => {
+                    "Otomatis dikumpulkan (waktu habis)"
+                }
+                Ok(_) => "Dikumpulkan manual",
+                Err(error) => {
+                    window.set_status_text(SharedString::from(format!(
+                        "Gagal membaca status simulasi: {error}"
+                    )));
+                    "Status tidak diketahui"
+                }
+            };
             window.set_result_text(SharedString::from(format!(
-                "Skor total: {} | TWK: {} | TIU: {} | TKP: {}\nBenar: {} | Salah: {} | Kosong: {}",
+                "Status: {}\nSkor total: {} | TWK: {} | TIU: {} | TKP: {}\nBenar: {} | Salah: {} | Kosong: {}",
+                status,
                 result.total_score,
                 result.twk_score,
                 result.tiu_score,
@@ -331,28 +406,11 @@ fn submit_result(
                 result.wrong_count,
                 result.unanswered_count
             )));
-            let status = match database.simulation_status(simulation_id) {
-                Ok(status) if status == "EXPIRED" || expired => {
-                    "Status: otomatis dikumpulkan karena waktu habis."
-                }
-                Ok(_) => "Status: dikumpulkan manual.",
-                Err(error) => {
-                    window.set_status_text(SharedString::from(format!(
-                        "Gagal membaca status simulasi: {error}"
-                    )));
-                    "Status simulasi tidak diketahui."
-                }
-            };
-            match database.review_text(simulation_id) {
-                Ok(review) => {
-                    window.set_review_text(SharedString::from(format!("{status}\n\n{review}")))
-                }
-                Err(error) => {
-                    window.set_review_text(SharedString::from(status));
-                    window.set_status_text(SharedString::from(format!(
-                        "Gagal memuat review: {error}"
-                    )));
-                }
+            match set_review_session(window, database, state, simulation_id) {
+                Ok(()) => {}
+                Err(error) => window.set_status_text(SharedString::from(format!(
+                    "Gagal memuat evaluasi soal: {error}"
+                ))),
             }
         }
         Err(error) => window.set_status_text(SharedString::from(format!(
@@ -721,29 +779,35 @@ fn main() -> anyhow::Result<()> {
 
     let weak = window.as_weak();
     let database_history_result = database.clone();
+    let state_history_result = state.clone();
     window.on_open_history_result({
         let weak = weak.clone();
         move |index| {
             if let Some(window) = weak.upgrade() {
                 match database_history_result.history() {
                     Ok(history) => {
-                        if let Some((simulation_id, _, name, status, _, _)) = history.get(index as usize) {
+                        if let Some((simulation_id, _, name, status, _, _)) =
+                            history.get(index as usize)
+                        {
                             match database_history_result.get_result(*simulation_id) {
                                 Ok(result) => {
-                            window.set_page("result".into());
-                            window.set_result_text(SharedString::from(format!(
-                                "{}\nStatus: {}\nSkor total: {} | TWK: {} | TIU: {} | TKP: {}\nBenar: {} | Salah: {} | Kosong: {}",
-                                name, status, result.total_score, result.twk_score, result.tiu_score,
-                                result.tkp_score, result.correct_count, result.wrong_count,
-                                result.unanswered_count
-                            )));
-                                    match database_history_result.review_text(*simulation_id) {
-                                        Ok(review) => window.set_review_text(SharedString::from(format!(
-                                            "Hasil lama dibuka dalam mode read-only.\n\n{review}"
-                                        ))),
-                                        Err(error) => window.set_status_text(SharedString::from(format!(
-                                            "Gagal memuat review: {error}"
-                                        ))),
+                                    window.set_result_text(SharedString::from(format!(
+                                        "{}\nStatus: {}\nSkor total: {} | TWK: {} | TIU: {} | TKP: {}\nBenar: {} | Salah: {} | Kosong: {}",
+                                        name, status, result.total_score, result.twk_score, result.tiu_score,
+                                        result.tkp_score, result.correct_count, result.wrong_count,
+                                        result.unanswered_count
+                                    )));
+                                    let mut state = state_history_result.lock().unwrap();
+                                    match set_review_session(
+                                        &window,
+                                        &database_history_result,
+                                        &mut state,
+                                        *simulation_id,
+                                    ) {
+                                        Ok(()) => window.set_page("result".into()),
+                                        Err(error) => window.set_status_text(SharedString::from(
+                                            format!("Gagal memuat evaluasi soal: {error}"),
+                                        )),
                                     }
                                 }
                                 Err(error) => window.set_status_text(SharedString::from(format!(
@@ -755,6 +819,30 @@ fn main() -> anyhow::Result<()> {
                     Err(error) => window.set_status_text(SharedString::from(format!(
                         "Gagal memuat riwayat: {error}"
                     ))),
+                }
+            }
+        }
+    });
+
+    let weak = window.as_weak();
+    let database_review_select = database.clone();
+    let state_review_select = state.clone();
+    window.on_select_review_question({
+        let weak = weak.clone();
+        move |index| {
+            if let Some(window) = weak.upgrade() {
+                let Ok(index) = usize::try_from(index) else {
+                    return;
+                };
+                let mut state = state_review_select.lock().unwrap();
+                if index >= state.review_question_count {
+                    return;
+                }
+                state.selected_review_question = index;
+                if let Err(error) = load_review_question(&window, &database_review_select, &state) {
+                    window.set_status_text(SharedString::from(format!(
+                        "Gagal memuat evaluasi soal: {error}"
+                    )));
                 }
             }
         }
@@ -865,14 +953,17 @@ mod prompt_tests {
         assert!(twk.contains("Gunakan kemampuan browsing/search internet sekarang"));
         assert!(twk.contains("Februari 2027"));
         assert!(twk.contains("tepat 7 soal"));
+        assert!(twk.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 
         let tiu = build_category_prompt("TIU", 12).unwrap();
         assert!(tiu.contains("dilarang membuat soal yang memerlukan gambar"));
         assert!(tiu.contains("tepat 12 soal"));
+        assert!(tiu.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 
         let tkp = build_category_prompt("TKP", 4).unwrap();
         assert!(tkp.contains("tkp_score integer unik 1, 2, 3, 4, dan 5"));
         assert!(tkp.contains("tepat 4 soal"));
+        assert!(tkp.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
         assert!(build_category_prompt("UNKNOWN", 1).is_none());
     }
 

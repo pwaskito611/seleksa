@@ -15,6 +15,9 @@ export component MainWindow inherits Window {
     in-out property <[string]> navigator-rows;
     in-out property <[string]> option-list;
     in-out property <[string]> history-list;
+    in-out property <[string]> review-navigator-list;
+    in-out property <[int]> review-navigator-status;
+    in-out property <[string]> review-navigator-rows;
     in-out property <string> status-text;
     in-out property <string> detail-text;
     in-out property <string> question-text;
@@ -22,12 +25,15 @@ export component MainWindow inherits Window {
     in-out property <string> timer-text;
     in-out property <string> review-button-text: "Tandai";
     in-out property <string> result-text;
-    in-out property <string> review-text;
+    in-out property <string> review-question-text;
+    in-out property <string> review-progress-text;
     in-out property <string> confirm-kind;
     in-out property <string> prompt-category;
     in-out property <string> prompt-text;
     in-out property <int> selected-package: -1;
     in-out property <int> selected-question: 0;
+    in-out property <int> selected-review-question: 0;
+    in-out property <int> review-question-count: 0;
     in-out property <string> selected-package-name;
     in-out property <string> selected-package-description;
     in-out property <int> twk-remaining: 0;
@@ -49,6 +55,7 @@ export component MainWindow inherits Window {
     callback submit-simulation();
     callback open-history();
     callback open-history-result(int);
+    callback select-review-question(int);
     callback back();
 
     VerticalBox {
@@ -60,21 +67,35 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 padding-left: 20px;
                 padding-right: 20px;
-                spacing: 8px;
-                Text { text: "Seleksa"; font-size: 16px; font-weight: 700; }
+                spacing: 12px;
+                Text {
+                    text: "Seleksa";
+                    font-size: 18px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
                 Rectangle { horizontal-stretch: 1; }
-                if page != "simulation": HorizontalBox {
+                if page != "simulation": VerticalBox {
+                    height: 56px;
                     padding: 0px;
-                    spacing: 8px;
-                    Button {
-                        text: "Paket";
-                        enabled: confirm-kind == "";
-                        clicked => { page = "packages"; refresh-packages(); }
-                    }
-                    Button {
-                        text: "Riwayat";
-                        enabled: confirm-kind == "";
-                        clicked => { page = "history"; open-history(); }
+                    alignment: center;
+                    HorizontalBox {
+                        padding: 0px;
+                        spacing: 4px;
+                        Button {
+                            text: "Paket Soal";
+                            width: 112px;
+                            primary: page == "packages" || page == "detail";
+                            enabled: confirm-kind == "";
+                            clicked => { page = "packages"; refresh-packages(); }
+                        }
+                        Button {
+                            text: "Riwayat";
+                            width: 112px;
+                            primary: page == "history" || page == "result";
+                            enabled: confirm-kind == "";
+                            clicked => { page = "history"; open-history(); }
+                        }
                     }
                 }
             }
@@ -118,6 +139,7 @@ export component MainWindow inherits Window {
             }
             Text { text: status-text; font-size: 13px; }
             ListView {
+                vertical-stretch: 1;
                 for item[index] in package-list: Rectangle {
                     height: 48px;
                     border-width: 1px;
@@ -326,11 +348,114 @@ export component MainWindow inherits Window {
             vertical-stretch: 1;
             padding: 24px;
             spacing: 12px;
-            Text { text: "Hasil Simulasi"; font-size: 20px; font-weight: 700; }
+            Text { text: "Detail Hasil Simulasi"; font-size: 20px; font-weight: 700; }
             Text { text: result-text; font-size: 16px; wrap: word-wrap; }
-            ScrollView {
+            Text {
+                text: "Evaluasi per Soal";
+                font-size: 16px;
+                font-weight: 700;
+            }
+            HorizontalBox {
                 vertical-stretch: 1;
-                Text { text: review-text; font-size: 14px; wrap: word-wrap; }
+                VerticalBox {
+                    width: 250px;
+                    Text { text: "Pilih soal"; font-size: 15px; font-weight: 700; }
+                    HorizontalBox {
+                        Rectangle { width: 12px; height: 12px; background: #e5e7eb; }
+                        Text { text: "Kosong"; font-size: 11px; horizontal-stretch: 1; }
+                        Rectangle { width: 12px; height: 12px; background: #bbf7d0; }
+                        Text { text: "Benar"; font-size: 11px; horizontal-stretch: 1; }
+                    }
+                    HorizontalBox {
+                        Rectangle { width: 12px; height: 12px; background: #fecaca; }
+                        Text { text: "Salah"; font-size: 11px; }
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for row[row-index] in review-navigator-rows: HorizontalBox {
+                            height: 40px;
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-review-question == row-index * 4 ? 2px : 1px;
+                                border-color: selected-review-question == row-index * 4 ? #3584e4 : #deddda;
+                                border-radius: 4px;
+                                background: review-navigator-status[row-index * 4] == 1 ? #bbf7d0
+                                    : review-navigator-status[row-index * 4] == 2 ? #fecaca : #e5e7eb;
+                                Text { text: review-navigator-list[row-index * 4]; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea {
+                                    enabled: review-navigator-list[row-index * 4] != "";
+                                    clicked => { select-review-question(row-index * 4); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-review-question == row-index * 4 + 1 ? 2px : 1px;
+                                border-color: selected-review-question == row-index * 4 + 1 ? #3584e4 : #deddda;
+                                border-radius: 4px;
+                                background: review-navigator-status[row-index * 4 + 1] == 1 ? #bbf7d0
+                                    : review-navigator-status[row-index * 4 + 1] == 2 ? #fecaca : #e5e7eb;
+                                Text { text: review-navigator-list[row-index * 4 + 1]; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea {
+                                    enabled: review-navigator-list[row-index * 4 + 1] != "";
+                                    clicked => { select-review-question(row-index * 4 + 1); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-review-question == row-index * 4 + 2 ? 2px : 1px;
+                                border-color: selected-review-question == row-index * 4 + 2 ? #3584e4 : #deddda;
+                                border-radius: 4px;
+                                background: review-navigator-status[row-index * 4 + 2] == 1 ? #bbf7d0
+                                    : review-navigator-status[row-index * 4 + 2] == 2 ? #fecaca : #e5e7eb;
+                                Text { text: review-navigator-list[row-index * 4 + 2]; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea {
+                                    enabled: review-navigator-list[row-index * 4 + 2] != "";
+                                    clicked => { select-review-question(row-index * 4 + 2); }
+                                }
+                            }
+                            Rectangle {
+                                height: 34px;
+                                horizontal-stretch: 1;
+                                border-width: selected-review-question == row-index * 4 + 3 ? 2px : 1px;
+                                border-color: selected-review-question == row-index * 4 + 3 ? #3584e4 : #deddda;
+                                border-radius: 4px;
+                                background: review-navigator-status[row-index * 4 + 3] == 1 ? #bbf7d0
+                                    : review-navigator-status[row-index * 4 + 3] == 2 ? #fecaca : #e5e7eb;
+                                Text { text: review-navigator-list[row-index * 4 + 3]; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea {
+                                    enabled: review-navigator-list[row-index * 4 + 3] != "";
+                                    clicked => { select-review-question(row-index * 4 + 3); }
+                                }
+                            }
+                        }
+                    }
+                }
+                VerticalBox {
+                    horizontal-stretch: 1;
+                    Text { text: review-progress-text; font-size: 15px; font-weight: 700; }
+                    TextEdit {
+                        text: review-question-text;
+                        read-only: true;
+                        wrap: word-wrap;
+                        vertical-stretch: 1;
+                    }
+                    HorizontalBox {
+                        Button {
+                            text: "Sebelumnya";
+                            enabled: selected-review-question > 0;
+                            clicked => { select-review-question(selected-review-question - 1); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button {
+                            text: "Berikutnya";
+                            enabled: selected-review-question + 1 < review-question-count;
+                            clicked => { select-review-question(selected-review-question + 1); }
+                        }
+                    }
+                }
             }
             Button { text: "Kembali ke Riwayat"; clicked => { page = "history"; open-history(); } }
         }
@@ -345,12 +470,24 @@ export component MainWindow inherits Window {
                 Button { text: "Kembali"; clicked => { page = "packages"; refresh-packages(); } }
             }
             ListView {
+                vertical-stretch: 1;
                 for item[index] in history-list: Rectangle {
-                    height: 48px;
+                    height: 56px;
                     border-width: 1px;
                     border-radius: 6px;
-                    Text { text: item; vertical-alignment: center; }
-                    TouchArea { clicked => { open-history-result(index); } }
+                    HorizontalLayout {
+                        padding: 8px;
+                        Text {
+                            text: item;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Button {
+                            text: "Detail";
+                            primary: true;
+                            clicked => { open-history-result(index); }
+                        }
+                    }
                 }
             }
         }
