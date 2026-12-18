@@ -28,6 +28,23 @@ cargo run --locked
 
 Cargo builds are limited to two concurrent jobs through `.cargo/config.toml`.
 
+## Linux AppImage
+
+Install Rust and `appimagetool`, then build the x86_64 AppImage from the
+repository root:
+
+```sh
+./scripts/build-appimage.sh
+```
+
+The generated file is `dist/Seleksa-x86_64.AppImage` and is excluded from Git.
+Make it executable and launch it with:
+
+```sh
+chmod +x dist/Seleksa-x86_64.AppImage
+./dist/Seleksa-x86_64.AppImage
+```
+
 Run the local tests with:
 
 ```sh

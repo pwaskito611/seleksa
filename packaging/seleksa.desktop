@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Seleksa
+GenericName=CPNS Tryout
+Comment=Latihan dan simulasi soal CPNS
+Exec=seleksa
+Icon=seleksa
+Categories=Education;
+Terminal=false
+StartupNotify=true
