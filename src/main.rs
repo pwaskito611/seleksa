@@ -205,7 +205,7 @@ fn build_category_prompt(category: &str, question_count: usize) -> Option<String
         ),
         "TIU" => (
             "Tes Intelegensia Umum (TIU)",
-            "Cakup kemampuan verbal, numerik, dan logika sesuai pola/kisi-kisi resmi terbaru. Semua soal harus sepenuhnya berbasis teks: dilarang membuat soal yang memerlukan gambar, diagram, grafik, tabel visual, pola visual, atau lampiran apa pun. Jika menguji geometri atau pola, jelaskan seluruh informasi dengan teks dan angka.",
+            "Cakup kemampuan verbal, numerik, dan logika sesuai pola/kisi-kisi resmi terbaru. Jika membuat soal yang biasanya memakai gambar, diagram, grafik, tabel, atau pola visual, gambarkan bentuknya hanya menggunakan karakter teks dan angka, misalnya |, /, -, +, <, >, ^, v, *, =, dan digit; jangan meminta atau menyertakan gambar maupun lampiran. Untuk gambar multi-baris, gunakan escape JSON \\n agar susunan baris tetap jelas, dan pastikan soal tetap dapat dipahami sebagai teks biasa. Jika menguji geometri atau pola, sertakan semua informasi yang diperlukan dalam representasi teks tersebut.",
             "Setiap soal wajib mempunyai tepat 5 opsi A-E dan tepat satu opsi dengan is_correct true. Empat opsi lain is_correct false. Jangan mengisi tkp_score.",
         ),
         "TKP" => (
@@ -956,7 +956,10 @@ mod prompt_tests {
         assert!(twk.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 
         let tiu = build_category_prompt("TIU", 12).unwrap();
-        assert!(tiu.contains("dilarang membuat soal yang memerlukan gambar"));
+        assert!(tiu.contains("hanya menggunakan karakter teks dan angka"));
+        assert!(tiu.contains("|, /, -, +, <, >, ^, v, *, ="));
+        assert!(tiu.contains("escape JSON \\n"));
+        assert!(tiu.contains("jangan meminta atau menyertakan gambar maupun lampiran"));
         assert!(tiu.contains("tepat 12 soal"));
         assert!(tiu.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 

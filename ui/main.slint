@@ -326,20 +326,32 @@ export component MainWindow inherits Window {
                 }
                 VerticalBox {
                     horizontal-stretch: 1;
-                    Text { text: question-text; font-size: 18px; wrap: word-wrap; }
-                    VerticalBox {
-                        for item[index] in option-list: Rectangle {
-                            height: 52px;
-                            border-width: 1px;
-                            border-radius: 6px;
-                            HorizontalLayout {
-                                padding: 10px;
-                                Text { text: item; vertical-alignment: center; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalBox {
+                            spacing: 12px;
+                            Text { text: question-text; font-size: 20px; wrap: word-wrap; }
+                            VerticalBox {
+                                spacing: 8px;
+                                for item[index] in option-list: Rectangle {
+                                    min-height: 52px;
+                                    border-width: 1px;
+                                    border-radius: 6px;
+                                    HorizontalLayout {
+                                        padding: 10px;
+                                        Text {
+                                            text: item;
+                                            font-size: 16px;
+                                            wrap: word-wrap;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+                                    }
+                                    TouchArea { clicked => { choose-option(index); } }
+                                }
                             }
-                            TouchArea { clicked => { choose-option(index); } }
                         }
                     }
-                    Rectangle { vertical-stretch: 1; }
                 }
             }
         }
@@ -440,6 +452,7 @@ export component MainWindow inherits Window {
                         text: review-question-text;
                         read-only: true;
                         wrap: word-wrap;
+                        font-size: 16px;
                         vertical-stretch: 1;
                     }
                     HorizontalBox {

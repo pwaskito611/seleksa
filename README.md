@@ -33,10 +33,9 @@ Proses kompilasi Cargo dibatasi maksimal dua pekerjaan bersamaan melalui
 ## AppImage Linux
 
 Unduh AppImage x86_64 untuk Linux dari [rilis
-v1.0.0](https://github.com/pwaskito611/seleksa/releases/tag/v1.0.0). Linux
-adalah satu-satunya sistem operasi yang didukung. Jika menggunakan sistem
-operasi lain, silakan kompilasi aplikasi sendiri dari kode sumber; paket siap
-pakai dan dukungan untuk sistem operasi lain tidak disediakan.
+v1.0.1](https://github.com/pwaskito611/seleksa/releases/tag/v1.0.1). Linux
+adalah satu-satunya sistem operasi yang didukung secara langsung. Saat ini
+belum ada paket native Windows atau macOS.
 
 Untuk membuat AppImage x86_64 sendiri, pasang Rust dan `appimagetool`, lalu
 jalankan perintah berikut dari direktori utama repositori:
@@ -59,6 +58,48 @@ Jalankan pengujian lokal dengan perintah:
 cargo test --locked
 ```
 
+## Menjalankan AppImage dari Windows atau macOS
+
+AppImage adalah aplikasi Linux, bukan file `.exe` Windows atau aplikasi `.app`
+macOS, sehingga tidak dapat dijalankan langsung dengan mengekliknya di Windows
+atau macOS. Jika hanya ingin menggunakan Seleksa, Anda tidak perlu membangun
+aplikasi sendiri: jalankan AppImage yang sudah diunduh di lingkungan Linux
+virtual.
+
+### Windows
+
+Untuk keseimbangan antara ringan dan mudah digunakan, gunakan
+[MX Linux Xfce](https://mxlinux.org/download-links/) sebagai Linux di mesin
+virtual. Distro ini menyediakan desktop Xfce yang lebih ringan daripada desktop
+Linux yang lebih berat, tetapi tetap memiliki antarmuka desktop lengkap.
+
+Pasang VirtualBox atau VMware, buat mesin virtual MX Linux **x86_64**, lalu
+unduh AppImage Seleksa di dalam MX Linux. Alokasikan sekitar 2 CPU virtual,
+RAM 4 GB, dan disk virtual 20 GB jika perangkat Anda mencukupi. Buka Terminal
+di mesin virtual dan jalankan:
+
+```sh
+chmod +x ~/Downloads/Seleksa-x86_64.AppImage
+~/Downloads/Seleksa-x86_64.AppImage
+```
+
+Sebagai alternatif yang lebih ringan, Windows 11 dengan WSLg dapat menjalankan
+aplikasi Linux berantarmuka grafis. Pasang Debian melalui WSL, salin AppImage ke
+lingkungan Linux, lalu jalankan perintah yang sama. AppImage mungkin memerlukan
+dukungan FUSE; jika muncul masalah kompatibilitas, gunakan mesin virtual MX
+Linux.
+
+### macOS
+
+Pada Mac Intel, buat mesin virtual MX Linux **x86_64** menggunakan UTM,
+VirtualBox, atau VMware, lalu jalankan AppImage dengan perintah di atas. Pada
+Mac dengan Apple silicon, AppImage x86_64 tidak berjalan langsung di mesin
+virtual Linux ARM. Diperlukan emulasi mesin Linux x86_64 (misalnya melalui
+UTM/QEMU), yang mungkin lebih lambat dan tidak dijamin kompatibel.
+
+Mesin virtual hanya menyediakan lingkungan Linux untuk menjalankan AppImage;
+cara ini tidak menghasilkan aplikasi native Windows atau macOS.
+
 ## Keterbatasan
 
 Soal harus berbentuk teks; soal yang menggunakan gambar belum didukung. Batasan
@@ -70,11 +111,23 @@ mendukung format soal yang lebih kompleks terbatas.
 
 Buat atau pilih paket, buka halaman **Detail**, lalu klik **Prompt JSON TWK**,
 **Prompt JSON TIU**, atau **Prompt JSON TKP** untuk membuka dialog prompt.
-Pilih teks prompt, lalu tekan **Ctrl+C** (atau klik kanan dan pilih **Salin**).
-Tempelkan prompt ke AI yang memiliki akses penelusuran web. Prompt akan meminta
-riset dari sumber resmi terbaru serta jumlah soal yang masih dibutuhkan untuk
-kategori tersebut. Salin hasil JSON dari AI, lalu gunakan tombol impor kategori
-yang sesuai. Setiap file hanya boleh berisi soal untuk satu kategori.
+Ikuti langkah berikut untuk mengimpor soal:
+
+1. Salin prompt yang disediakan dengan mengeklik **Pilih Semua**, lalu tekan
+   **Ctrl+C** (atau klik kanan dan pilih **Salin**).
+2. Tempelkan prompt ke ChatGPT, DeepSeek, Claude, atau layanan AI chat lainnya
+   yang memiliki akses penelusuran web. Prompt akan meminta riset dari sumber
+   resmi terbaru serta jumlah soal yang masih dibutuhkan untuk kategori tersebut.
+3. Salin hasil JSON dari AI mulai dari tanda `[` pertama sampai tanda `]`
+   penutup. Jangan ikut menyalin teks pengantar atau penjelasan sebelum tanda
+   `[`; hapus juga pagar Markdown seperti `` ```json `` jika ada.
+4. Buat file dengan ekstensi `.json`, misalnya `soal-twk.json`, lalu tempelkan
+   hasil JSON ke dalam file tersebut dan simpan.
+5. Di halaman **Detail** paket, klik tombol **Import TWK JSON**,
+   **Import TIU JSON**, atau **Import TKP JSON** sesuai kategori, lalu pilih
+   file yang sudah dibuat.
+
+Setiap file hanya boleh berisi soal untuk satu kategori.
 
 File dapat berupa array langsung atau objek dengan properti `questions`.
 Properti `category` pada soal bersifat opsional karena kategori sudah dipilih
@@ -83,10 +136,11 @@ melalui tombol impor.
 Prompt secara khusus meminta verifikasi informasi CPNS/SKD Februari 2027, tidak
 mengarang jadwal jika belum ada pengumuman resmi, mencantumkan referensi resmi
 dalam pembahasan, dan membuat soal latihan orisinal. Prompt TIU melarang soal
-berbasis gambar, diagram, grafik, atau visual. Prompt untuk semua kategori SKD
-juga menargetkan tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%
-lebih tinggi daripada soal latihan CPNS standar, tanpa membuat soal ambigu,
-bertele-tele, atau di luar kisi-kisi.
+yang memerlukan gambar sungguhan; diagram atau pola visual harus digambarkan
+menggunakan karakter teks dan angka seperti `|`, `/`, `-`, `+`, `<`, dan `>`.
+Prompt untuk semua kategori SKD juga menargetkan tingkat kesulitan dan beban
+kognitif pengerjaan sekitar 50% lebih tinggi daripada soal latihan CPNS standar,
+tanpa membuat soal ambigu, bertele-tele, atau di luar kisi-kisi.
 
 ```json
 [
