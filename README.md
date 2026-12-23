@@ -30,10 +30,15 @@ cargo run --locked
 Proses kompilasi Cargo dibatasi maksimal dua pekerjaan bersamaan melalui
 `.cargo/config.toml`.
 
+Aplikasi memeriksa rilis terbaru GitHub saat dijalankan. Jika ada versi yang
+lebih baru daripada versi aplikasi saat ini, banner pembaruan akan muncul dan
+tombol **Lihat rilis** membuka halaman rilis GitHub. Pemeriksaan memerlukan
+koneksi internet; kegagalannya tidak menghalangi aplikasi untuk digunakan.
+
 ## AppImage Linux
 
-Unduh AppImage x86_64 untuk Linux dari [rilis
-v1.0.1](https://github.com/pwaskito611/seleksa/releases/tag/v1.0.1). Linux
+Unduh AppImage x86_64 untuk Linux dari [rilis terbaru
+Seleksa](https://github.com/pwaskito611/seleksa/releases/latest). Linux
 adalah satu-satunya sistem operasi yang didukung secara langsung. Saat ini
 belum ada paket native Windows atau macOS.
 
@@ -133,11 +138,14 @@ File dapat berupa array langsung atau objek dengan properti `questions`.
 Properti `category` pada soal bersifat opsional karena kategori sudah dipilih
 melalui tombol impor.
 
-Prompt secara khusus meminta verifikasi informasi CPNS/SKD Februari 2027, tidak
-mengarang jadwal jika belum ada pengumuman resmi, mencantumkan referensi resmi
-dalam pembahasan, dan membuat soal latihan orisinal. Prompt TIU melarang soal
-yang memerlukan gambar sungguhan; diagram atau pola visual harus digambarkan
-menggunakan karakter teks dan angka seperti `|`, `/`, `-`, `+`, `<`, dan `>`.
+Prompt meminta AI memastikan tanggal saat prompt dijalankan, mencari jadwal dan
+kisi-kisi resmi seleksi CPNS terdekat, tidak mengarang jadwal jika belum ada
+pengumuman resmi, mencantumkan referensi resmi dalam pembahasan, dan membuat
+soal latihan orisinal. Prompt TIU melarang soal yang memerlukan gambar
+sungguhan; diagram atau pola visual harus dilukiskan langsung dengan karakter
+teks dan angka seperti `|`, `/`, `-`, `+`, `<`, dan `>`, bukan diganti label
+seperti "Gambar 1" atau "Gambar 2". Opsi TKP diarahkan agar sama-sama masuk akal
+dan serupa tingkat kelayakannya sehingga pilihan terbaik tidak mudah ditebak.
 Prompt untuk semua kategori SKD juga menargetkan tingkat kesulitan dan beban
 kognitif pengerjaan sekitar 50% lebih tinggi daripada soal latihan CPNS standar,
 tanpa membuat soal ambigu, bertele-tele, atau di luar kisi-kisi.

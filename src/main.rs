@@ -4,7 +4,7 @@ mod infrastructure;
 mod ui;
 
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 use chrono::{DateTime, Local};
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -205,13 +205,13 @@ fn build_category_prompt(category: &str, question_count: usize) -> Option<String
         ),
         "TIU" => (
             "Tes Intelegensia Umum (TIU)",
-            "Cakup kemampuan verbal, numerik, dan logika sesuai pola/kisi-kisi resmi terbaru. Jika membuat soal yang biasanya memakai gambar, diagram, grafik, tabel, atau pola visual, gambarkan bentuknya hanya menggunakan karakter teks dan angka, misalnya |, /, -, +, <, >, ^, v, *, =, dan digit; jangan meminta atau menyertakan gambar maupun lampiran. Untuk gambar multi-baris, gunakan escape JSON \\n agar susunan baris tetap jelas, dan pastikan soal tetap dapat dipahami sebagai teks biasa. Jika menguji geometri atau pola, sertakan semua informasi yang diperlukan dalam representasi teks tersebut.",
+            "Cakup kemampuan verbal, numerik, dan logika sesuai pola/kisi-kisi resmi terbaru. Jika soal memerlukan gambar, diagram, grafik, tabel, atau pola visual, gambarkan bentuknya secara nyata dengan sketsa ASCII dari karakter teks dan angka seperti |, /, -, +, <, >, ^, v, *, =, dan digit; jangan meminta atau menyertakan gambar maupun lampiran. Untuk pola gambar, jangan mengganti bentuk dengan placeholder seperti \"Gambar 1\", \"Gambar 2\", dan seterusnya atau matriks 3x3 yang hanya berisi label; lukiskan bentuk yang dimaksud langsung dengan karakter teks, termasuk tiap bentuk pada posisi matriks bila memang diperlukan. Gunakan escape JSON \\n untuk sketsa multi-baris agar susunannya tetap jelas. Pastikan semua informasi yang diperlukan untuk menjawab soal terlihat dalam sketsa teks.",
             "Setiap soal wajib mempunyai tepat 5 opsi A-E dan tepat satu opsi dengan is_correct true. Empat opsi lain is_correct false. Jangan mengisi tkp_score.",
         ),
         "TKP" => (
             "Tes Karakteristik Pribadi (TKP)",
-            "Buat skenario kerja yang realistis dan orisinal untuk pelayanan publik, integritas, profesionalisme, kerja sama, adaptasi, dan pengambilan keputusan. Hindari pilihan yang ambigu; setiap opsi mencerminkan kualitas respons yang berbeda.",
-            "Setiap soal wajib mempunyai tepat 5 opsi A-E, masing-masing memakai tkp_score integer unik 1, 2, 3, 4, dan 5. Skor 5 untuk respons paling efektif dan skor 1 untuk yang paling tidak efektif. Jangan memakai is_correct.",
+            "Buat skenario kerja yang realistis dan orisinal untuk pelayanan publik, integritas, profesionalisme, kerja sama, adaptasi, dan pengambilan keputusan. Buat kelima pilihan sama-sama masuk akal, profesional, dan mirip tingkat kelayakannya agar pilihan terbaik tidak mudah ditebak. Bedakan pilihan melalui nuansa prioritas, urutan tindakan, komunikasi, atau pertimbangan dampak; jangan membuat satu opsi jelas ideal dan opsi lain jelas buruk, ekstrem, tidak etis, atau tidak relevan. Setiap opsi harus menggambarkan tindakan konkret yang berbeda, dan pembahasan menjelaskan secara cermat perbedaan efektivitasnya tanpa membuat skenario ambigu.",
+            "Setiap soal wajib mempunyai tepat 5 opsi A-E, masing-masing memakai tkp_score integer unik 1, 2, 3, 4, dan 5. Berikan skor berdasarkan efektivitas relatif dari lima tindakan yang sama-sama wajar; skor 5 adalah yang paling efektif dan skor 1 yang relatif paling kurang efektif, tetapi jangan membuat perbedaan kualitas terlalu mencolok atau urutan skornya mudah ditebak dari redaksi. Jangan memakai is_correct.",
         ),
         _ => return None,
     };
@@ -220,10 +220,12 @@ fn build_category_prompt(category: &str, question_count: usize) -> Option<String
 
 RISET INTERNET WAJIB SEBELUM MENULIS:
 1. Gunakan kemampuan browsing/search internet sekarang; jangan hanya mengandalkan ingatan.
-2. Cari pengumuman resmi tentang CPNS/SKD yang terkait Februari 2027 dan verifikasi apakah jadwal, kisi-kisi, atau aturan untuk periode tersebut memang sudah diumumkan.
-3. Telusuri pola dan materi dari sumber primer terbaru, utamakan BKN (bkn.go.id), Kementerian PANRB (menpan.go.id), serta JDIH/peraturan resmi pemerintah. Gunakan sumber sekunder hanya sebagai pelengkap, bukan dasar klaim.
-4. Jangan mengarang jadwal, kisi-kisi, aturan, atau menyatakan soal ini sebagai soal resmi. Jika informasi Februari 2027 belum tersedia, gunakan aturan/kisi-kisi resmi terbaru yang benar-benar ditemukan dan jelaskan keterbatasan itu secara singkat di explanation.
-5. Buat soal latihan yang BARU dan orisinal berdasarkan kompetensi serta pola umum yang terverifikasi. Jangan menyalin soal ujian resmi, bocoran, atau materi berhak cipta.
+2. Pastikan dan tuliskan tanggal hari ini berdasarkan tanggal saat prompt ini dikerjakan.
+3. Cari pengumuman resmi terbaru untuk menentukan seleksi CPNS terdekat yang akan atau telah dijadwalkan setelah tanggal tersebut. Verifikasi kapan pendaftaran/seleksi terdekat berlangsung; bedakan jadwal resmi yang sudah diumumkan dari perkiraan atau rencana yang belum ditetapkan.
+4. Cari kisi-kisi, aturan, dan materi resmi untuk seleksi CPNS terdekat tersebut. Jika belum ada pengumuman untuk periode terdekat, gunakan kisi-kisi resmi terbaru yang tersedia dan nyatakan dengan jelas periode yang dirujuk serta keterbatasannya.
+5. Utamakan sumber primer terbaru, seperti BKN (bkn.go.id), Kementerian PANRB (menpan.go.id), serta JDIH/peraturan resmi pemerintah. Gunakan sumber sekunder hanya sebagai pelengkap, bukan dasar klaim.
+6. Jangan mengarang tanggal, jadwal, kisi-kisi, aturan, atau menyatakan soal ini sebagai soal resmi.
+7. Buat soal latihan yang BARU dan orisinal berdasarkan kompetensi serta pola umum yang terverifikasi. Jangan menyalin soal ujian resmi, bocoran, atau materi berhak cipta.
 
 KATEGORI: {{CATEGORY}}
 JUMLAH WAJIB: tepat {{COUNT}} soal. Buat soal yang bermutu, beragam, tidak duplikat, jelas, memiliki satu jawaban terbaik bila kategorinya TWK/TIU, serta dilengkapi pembahasan yang menjelaskan alasan jawabannya.
@@ -427,6 +429,27 @@ fn main() -> anyhow::Result<()> {
     let state = Arc::new(Mutex::new(AppState::default()));
     let window = MainWindow::new()?;
     refresh_packages(&window, &database, &mut state.lock().unwrap());
+
+    let update_browser = window.as_weak();
+    window.on_open_update_page(move || {
+        if let Err(error) = std::process::Command::new("xdg-open")
+            .arg(application::update_service::LATEST_RELEASE_PAGE)
+            .spawn()
+        {
+            if let Some(window) = update_browser.upgrade() {
+                window.set_status_text(SharedString::from(format!(
+                    "Gagal membuka halaman rilis: {error}"
+                )));
+            }
+        }
+    });
+
+    let (update_sender, update_receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = application::update_service::check_for_update(env!("CARGO_PKG_VERSION"))
+            .map_err(|error| error.to_string());
+        let _ = update_sender.send(result);
+    });
 
     let weak = window.as_weak();
     let database_refresh = database.clone();
@@ -896,11 +919,34 @@ fn main() -> anyhow::Result<()> {
     let timer_database = database.clone();
     let timer_state = state.clone();
     let timer = Timer::default();
+    let mut update_check_pending = true;
     timer.start(
         TimerMode::Repeated,
         std::time::Duration::from_secs(1),
         move || {
             if let Some(window) = weak.upgrade() {
+                if update_check_pending {
+                    match update_receiver.try_recv() {
+                        Ok(Ok(Some(update))) => {
+                            window.set_update_version(update.version.into());
+                            update_check_pending = false;
+                        }
+                        Ok(Ok(None)) => update_check_pending = false,
+                        Ok(Err(error)) => {
+                            window.set_status_text(SharedString::from(format!(
+                                "Gagal memeriksa pembaruan: {error}"
+                            )));
+                            update_check_pending = false;
+                        }
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            window.set_status_text(
+                                "Pemeriksaan pembaruan berhenti tanpa hasil.".into(),
+                            );
+                            update_check_pending = false;
+                        }
+                        Err(mpsc::TryRecvError::Empty) => {}
+                    }
+                }
                 let mut state = timer_state.lock().unwrap();
                 if let Some(simulation_id) = state.active_simulation {
                     match timer_database.get_simulation_end(simulation_id) {
@@ -951,19 +997,24 @@ mod prompt_tests {
     fn prompts_require_web_research_and_match_category_import_counts() {
         let twk = build_category_prompt("TWK", 7).unwrap();
         assert!(twk.contains("Gunakan kemampuan browsing/search internet sekarang"));
-        assert!(twk.contains("Februari 2027"));
+        assert!(twk.contains("tanggal hari ini"));
+        assert!(twk.contains("seleksi CPNS terdekat"));
+        assert!(twk.contains("kisi-kisi resmi terbaru"));
+        assert!(!twk.contains("Februari 2027"));
         assert!(twk.contains("tepat 7 soal"));
         assert!(twk.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 
         let tiu = build_category_prompt("TIU", 12).unwrap();
-        assert!(tiu.contains("hanya menggunakan karakter teks dan angka"));
-        assert!(tiu.contains("|, /, -, +, <, >, ^, v, *, ="));
+        assert!(tiu.contains("gambarkan bentuknya secara nyata dengan sketsa ASCII"));
+        assert!(tiu.contains(r#"placeholder seperti "Gambar 1", "Gambar 2""#));
         assert!(tiu.contains("escape JSON \\n"));
         assert!(tiu.contains("jangan meminta atau menyertakan gambar maupun lampiran"));
         assert!(tiu.contains("tepat 12 soal"));
         assert!(tiu.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));
 
         let tkp = build_category_prompt("TKP", 4).unwrap();
+        assert!(tkp.contains("kelima pilihan sama-sama masuk akal, profesional"));
+        assert!(tkp.contains("jangan membuat satu opsi jelas ideal dan opsi lain jelas buruk"));
         assert!(tkp.contains("tkp_score integer unik 1, 2, 3, 4, dan 5"));
         assert!(tkp.contains("tepat 4 soal"));
         assert!(tkp.contains("tingkat kesulitan dan beban kognitif pengerjaan sekitar 50%"));

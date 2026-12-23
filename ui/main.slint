@@ -30,6 +30,7 @@ export component MainWindow inherits Window {
     in-out property <string> confirm-kind;
     in-out property <string> prompt-category;
     in-out property <string> prompt-text;
+    in-out property <string> update-version;
     in-out property <int> selected-package: -1;
     in-out property <int> selected-question: 0;
     in-out property <int> selected-review-question: 0;
@@ -46,6 +47,7 @@ export component MainWindow inherits Window {
     callback delete-package();
     callback import-category(string);
     callback show-category-prompt(string);
+    callback open-update-page();
     callback select-package(int);
     callback open-detail();
     callback start-simulation();
@@ -103,6 +105,25 @@ export component MainWindow inherits Window {
                 y: 55px;
                 height: 1px;
                 background: #deddda;
+            }
+        }
+
+        if update-version != "": Rectangle {
+            height: 44px;
+            background: #fff4ce;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 12px;
+                Text {
+                    text: "Versi baru Seleksa tersedia: " + update-version;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Button {
+                    text: "Lihat rilis";
+                    clicked => { open-update-page(); }
+                }
             }
         }
 
