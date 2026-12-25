@@ -13,7 +13,9 @@ export component MainWindow inherits Window {
     in-out property <[string]> navigator-list;
     in-out property <[int]> navigator-status;
     in-out property <[string]> navigator-rows;
-    in-out property <[string]> option-list;
+    in-out property <[string]> option-marker-list;
+    in-out property <[string]> option-label-list;
+    in-out property <[string]> option-text-list;
     in-out property <[string]> history-list;
     in-out property <[string]> review-navigator-list;
     in-out property <[int]> review-navigator-status;
@@ -354,17 +356,33 @@ export component MainWindow inherits Window {
                             Text { text: question-text; font-size: 20px; wrap: word-wrap; }
                             VerticalBox {
                                 spacing: 8px;
-                                for item[index] in option-list: Rectangle {
-                                    min-height: 52px;
+                                for item[index] in option-text-list: Rectangle {
+                                    height: max(
+                                        52px,
+                                        option-text.preferred-height + option-label.preferred-height + 20px
+                                    );
                                     border-width: 1px;
                                     border-radius: 6px;
-                                    HorizontalLayout {
+                                    VerticalLayout {
                                         padding: 10px;
-                                        Text {
+                                        HorizontalLayout {
+                                            Text {
+                                                text: option-marker-list[index];
+                                                font-size: 16px;
+                                                vertical-alignment: center;
+                                            }
+                                            option-label := Text {
+                                                text: option-label-list[index];
+                                                font-size: 16px;
+                                                wrap: char-wrap;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                        }
+                                        option-text := Text {
                                             text: item;
                                             font-size: 16px;
                                             wrap: word-wrap;
-                                            vertical-alignment: center;
                                             horizontal-stretch: 1;
                                         }
                                     }

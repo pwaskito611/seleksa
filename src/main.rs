@@ -10,7 +10,7 @@ use chrono::{DateTime, Local};
 use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::domain::import::CategoryImportFile;
-use crate::domain::question::Question;
+use crate::domain::question::{Question, QuestionOption};
 use crate::domain::PackageSummary;
 use crate::infrastructure::database::Database;
 
@@ -308,17 +308,11 @@ fn load_question(window: &MainWindow, database: &Database, state: &mut AppState)
         }
         .into(),
     );
-    let mut options = Vec::new();
-    for option in &question.options {
-        let selected = current_answer.selected_option_id == Some(option.id);
-        options.push(format!(
-            "{} {}. {}",
-            if selected { "[x]" } else { "[ ]" },
-            option.label,
-            option.text
-        ));
-    }
-    window.set_option_list(string_model(options));
+    let (markers, labels, texts) =
+        simulation_option_display(&question.options, current_answer.selected_option_id);
+    window.set_option_marker_list(string_model(markers));
+    window.set_option_label_list(string_model(labels));
+    window.set_option_text_list(string_model(texts));
 
     let mut navigator_statuses = Vec::with_capacity(state.questions.len());
     let navigator = state
@@ -419,6 +413,27 @@ fn submit_result(
             "Gagal mengumpulkan simulasi: {error}"
         ))),
     }
+}
+
+fn simulation_option_display(
+    options: &[QuestionOption],
+    selected_option_id: Option<i64>,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut markers = Vec::with_capacity(options.len());
+    let mut labels = Vec::with_capacity(options.len());
+    let mut texts = Vec::with_capacity(options.len());
+
+    for option in options {
+        markers.push(if selected_option_id == Some(option.id) {
+            "[x]".to_string()
+        } else {
+            "[ ]".to_string()
+        });
+        labels.push(format!("{}.", option.label));
+        texts.push(option.text.clone());
+    }
+
+    (markers, labels, texts)
 }
 
 fn main() -> anyhow::Result<()> {
@@ -991,7 +1006,8 @@ fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod prompt_tests {
-    use super::{build_category_prompt, navigator_models};
+    use super::{build_category_prompt, navigator_models, simulation_option_display};
+    use crate::domain::question::QuestionOption;
 
     #[test]
     fn prompts_require_web_research_and_match_category_import_counts() {
@@ -1036,5 +1052,20 @@ mod prompt_tests {
         assert_eq!(statuses.len(), 8);
         assert_eq!(statuses[3], 3);
         assert_eq!(statuses[5], 0);
+    }
+
+    #[test]
+    fn simulation_options_keep_markers_labels_and_multiline_text_separate() {
+        let options = vec![QuestionOption {
+            id: 7,
+            label: "long-imported-option-label".into(),
+            text: "first line\n  /\\\n /__\\".into(),
+        }];
+
+        let (markers, labels, texts) = simulation_option_display(&options, Some(7));
+
+        assert_eq!(markers, ["[x]"]);
+        assert_eq!(labels, ["long-imported-option-label."]);
+        assert_eq!(texts, ["first line\n  /\\\n /__\\"]);
     }
 }
